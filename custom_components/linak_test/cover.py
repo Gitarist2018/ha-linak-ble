@@ -13,6 +13,8 @@ from .motor import LiftError, STOP, confirm_stillness, connection, endpoint, mov
 PARALLEL_UPDATES = 0
 STANDALONE_CONNECT_SECONDS = 2.0
 DRIVE_START_SECONDS = 4.0
+PREPARE_SECONDS = 12.0
+CONNECTION_RETRIES = 2
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -51,6 +53,7 @@ class Lift(CoverEntity):
         self.stop_reason = None
         self._held = None
         self._timer = None
+        self.last_known = {}
         self.events = []
         self.phase = "idle"
         self._attr_extra_state_attributes = {"mode": self.mode, "phase": "idle",
@@ -110,6 +113,12 @@ class Lift(CoverEntity):
             self.idle.set()
             self.set_phase("idle")
 
+    def _connect(self, abort, *, deadline=None, stop=False):
+        return connection(
+            self.hass, self.entry.data, retries=0 if stop else CONNECTION_RETRIES,
+            abort=abort, connect_deadline=deadline,
+        )
+
     @asynccontextmanager
     async def _session(self, action, deadline):
         """Transfer ownership of an authenticated connection between explicit commands."""
@@ -130,14 +139,13 @@ class Lift(CoverEntity):
         async with stack:
             if client is None:
                 self.set_phase("connecting")
-                client = await stack.enter_async_context(connection(
-                    self.hass, self.entry.data, retries=2 if action == "read" else int(driving),
-                    abort=self.abort, connect_deadline=deadline,
+                client = await stack.enter_async_context(self._connect(
+                    self.abort, deadline=deadline, stop=action == "stop",
                 ))
             yield client
             seconds = self.options.get("keep_alive", 0)
             if (driving and self.mode == "drive" and seconds > 0 and not self.removing
-                    and self.phase == "confirming" and client.is_connected
+                    and self.phase in ("confirming", "prepared") and client.is_connected
                     and self.stop_result not in ("pulse_skipped", "pulse_unconfirmed")):
                 until = loop.time() + seconds
                 self._held = (client, stack.pop_all(), until)
@@ -149,6 +157,7 @@ class Lift(CoverEntity):
     def _publish(self):
         self._attr_extra_state_attributes = {
             **self._attr_extra_state_attributes,
+            **self.last_known,
             "phase": self.phase,
             "session_held": self._held is not None,
             "ready": (not self.removing and not self.entry.runtime_data.busy
@@ -186,6 +195,13 @@ class Lift(CoverEntity):
             "raw_position": value, "raw_speed": speed if value is not None else None, "limit": state, "mode": self.mode,
             "measured_at": datetime.now(timezone.utc).isoformat() if value is not None else None,
         }
+        if direction is None and state in ("open", "closed", "between"):
+            self.last_known = {
+                "last_known_position": self._attr_current_cover_position,
+                "last_known_raw": value,
+                "last_known_limit": state,
+                "last_known_at": self._attr_extra_state_attributes["measured_at"],
+            }
         if self.stop_result:
             self._attr_extra_state_attributes["last_stop_check"] = self.stop_result
         if self.stop_reason:
@@ -197,8 +213,7 @@ class Lift(CoverEntity):
         if self.removing:
             raise LiftError("Integration wird entladen.")
         try:
-            async with connection(self.hass, self.entry.data, retries=2,
-                                  abort=asyncio.Event()) as client:
+            async with self._connect(asyncio.Event()) as client:
                 value, speed = await sample(client)
                 self._record(value, speed=speed)
                 return (f"Position authentifiziert gelesen. Rohwert {value}, "
@@ -269,18 +284,37 @@ class Lift(CoverEntity):
         self.stop_requested = None
         if driving:
             self._report_stop(None)
-        deadline = asyncio.get_running_loop().time() + DRIVE_START_SECONDS
+        clock = asyncio.get_running_loop().time
+        received = clock()
+        deadline = received + DRIVE_START_SECONDS
+        prepare = driving and self.mode == "drive" and self.options.get("keep_alive", 0) > 0
+        connect_until = received + PREPARE_SECONDS if prepare else deadline
+        expired = False
         stop_deadline = (asyncio.get_running_loop().time() + STANDALONE_CONNECT_SECONDS
                          if action == "stop" else None)
         try:
-            async with self._session(action, deadline if driving else stop_deadline) as client:
-                if driving:
+            async with self._session(action, connect_until if driving else stop_deadline) as client:
+                if driving and (self.removing or self.abort.is_set()):
+                    self._event("cancelled before send")
+                    return
+                if prepare and clock() >= deadline:
+                    # This branch can only read. Never queue the expired command.
+                    expired = True
+                    self.set_phase("expired_read_only")
+                    value, speed = await sample(client)
+                    self._record(value, speed=speed)
+                    if (not self.abort.is_set() and not speed
+                            and self._attr_current_cover_position is not None):
+                        self.set_phase("prepared")
+                elif driving:
                     self.set_phase("checking_position")
                     await move(client, self.options, action == "open",
                                self.abort, self._record, deadline,
                                stop_time=lambda: self.stop_requested,
                                enabled=lambda: not self.removing,
-                               report=self._report_stop, phase=self.set_phase)
+                               report=self._report_stop, phase=self.set_phase,
+                               prepare_until=connect_until if prepare else None)
+                    expired = self.phase == "prepared"
                 else:
                     if action == "stop":
                         if asyncio.get_running_loop().time() >= stop_deadline:
@@ -295,6 +329,13 @@ class Lift(CoverEntity):
             self._record(None)
             raise
         except Exception as exc:
+            if expired:
+                self._event(f"expired before send: {type(exc).__name__}")
+                self._record(None)
+                raise HomeAssistantError(
+                    "LINAK: Fahrbefehl abgelaufen. Kein Fahrbefehl gesendet. "
+                    "Position oder Verbindung nicht bestätigt."
+                ) from exc
             if (driving and self.phase in ("connecting", "checking_position")
                     and isinstance(exc, TimeoutError)):
                 self._event(f"{self.phase} timeout before send")
@@ -312,6 +353,12 @@ class Lift(CoverEntity):
             self._event(f"{self.phase} failed: {type(exc).__name__}")
             self._record(None)
             raise HomeAssistantError(f"LINAK: {exc or type(exc).__name__}") from exc
+        else:
+            if expired:
+                raise HomeAssistantError(
+                    "LINAK: Startfrist abgelaufen. Kein Fahrbefehl gesendet. "
+                    "Position neu gelesen. Eine Fahrt erfordert einen neuen Befehl."
+                )
         finally:
             runtime.busy = False
             self.operation = None

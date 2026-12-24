@@ -90,6 +90,10 @@ async def connection(hass, data, *, retries, abort, connect_deadline=None):
                         raise LiftError("Authentifizierung abgelehnt.")
                     if clock() >= until:
                         raise TimeoutError
+            except LiftError:
+                # A rejected identity, service or authentication is not a transport retry.
+                if device is not None or attempt == retries:
+                    raise
             except Exception:
                 if connect_deadline is not None and clock() >= connect_deadline:
                     raise TimeoutError
@@ -192,7 +196,7 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
 
 async def move(client, options, opening, abort, update, expires, *,
                stop_time=lambda: None, enabled=lambda: True, report=lambda result, reason=None: None,
-               phase=lambda name: None):
+               phase=lambda name: None, prepare_until=None):
     """Run only once. Stop on interruption, wrong direction or uncertain feedback."""
     mode = options.get("mode", "read")
     if mode not in ("test", "drive"):
@@ -202,7 +206,7 @@ async def move(client, options, opening, abort, update, expires, *,
         return
     if clock() >= expires:
         raise LiftError("Verbindungsaufbau zu lang. Kein Fahrbefehl gesendet.")
-    async with asyncio.timeout_at(expires):
+    async with asyncio.timeout_at(prepare_until if prepare_until is not None else expires):
         start, speed = await sample(client, options)
         await pause(abort, 0.25)
         if abort.is_set():
@@ -211,6 +215,9 @@ async def move(client, options, opening, abort, update, expires, *,
     if speed or speed2 or value != start:
         raise LiftError("Kein stabiler Stillstand. Auftrag verworfen.")
     update(value, None)
+    if prepare_until is not None and clock() >= expires:
+        phase("prepared")
+        return
     destination = "open" if opening else "closed"
     if endpoint(value, options) == destination:
         return

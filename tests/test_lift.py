@@ -757,3 +757,109 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
             await self.lift.async_close_cover()
         self.client.disconnect.assert_awaited_once()
         self.assertIsNone(self.lift._held)
+
+    async def test_late_handshake_read_only_then_fresh_command(self):
+        self.enable_hold()
+        async def late():
+            await real_sleep(0.08)
+        self.client.connect.side_effect = late
+        self.inputs(40, 40, 40, 2670, 2670, 2670, 2670)
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.04):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_close_cover()
+        self.assertFalse(self.writes())
+        self.assertEqual(self.lift.phase, "standby")
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+        self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700"])
+        self.client.pair.assert_awaited_once()
+        self.client.connect.assert_awaited_once()
+
+    async def test_late_handshake_moving_releases(self):
+        self.enable_hold()
+        async def late():
+            await real_sleep(0.07)
+        self.client.connect.side_effect = late
+        self.inputs(self.moving(350, -25))
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.03):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_open_cover()
+        self.assertFalse(self.writes())
+        self.client.disconnect.assert_awaited_once()
+        self.assertIsNone(self.lift._held)
+        self.assertEqual(self.lift.last_known, {})
+
+    async def test_late_handshake_read_failure_never_replays(self):
+        self.enable_hold()
+        async def late():
+            await real_sleep(0.07)
+        self.client.connect.side_effect = late
+        self.inputs(TimeoutError())
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.03):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_close_cover()
+        self.assertFalse(self.writes())
+        self.client.connect.assert_awaited_once()
+        self.client.disconnect.assert_awaited_once()
+
+    async def test_preparation_budget(self):
+        self.enable_hold()
+        async def late():
+            await real_sleep(0.5)
+        self.client.connect.side_effect = late
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.02), patch.object(
+                cover, "PREPARE_SECONDS", 0.08):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_open_cover()
+        self.assertFalse(self.writes())
+        self.assertIsNone(self.lift._held)
+        self.assertFalse(self.runtime.busy)
+
+    async def test_last_known_separate_from_actual(self):
+        self.inputs(40, TimeoutError(), self.moving(650, 200), 2670)
+        await self.lift.diagnostic_read()
+        stamp = self.lift.last_known["last_known_at"]
+        await self.lift.async_update()
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertIsNone(attrs["raw_position"])
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertEqual(attrs["last_known_position"], 100)
+        self.assertEqual(attrs["last_known_raw"], 40)
+        self.assertEqual(attrs["last_known_limit"], "open")
+        self.assertEqual(attrs["last_known_at"], stamp)
+        await self.lift.async_update()
+        self.assertEqual(self.lift.last_known["last_known_raw"], 40)
+        await self.lift.async_update()
+        self.assertEqual(self.lift.last_known["last_known_raw"], 2670)
+        self.assertFalse(self.writes())
+
+    async def test_three_handshakes_one_command(self):
+        self.enable_hold()
+        self.client.connect.side_effect = [TimeoutError(), RuntimeError("link"), None]
+        self.inputs(40, 40, 2670, 2670, 2670, 2670)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.client.connect.await_count, 3)
+        self.assertEqual(self.writes(), ["4700"])
+
+    async def test_rejected_pairing_never_retried(self):
+        self.enable_hold()
+        self.client.pair.return_value = False
+        with self.assertRaisesRegex(HAError, "abgelehnt"):
+            await self.lift.async_close_cover()
+        self.client.connect.assert_awaited_once()
+        self.assertFalse(self.writes())
+
+    async def test_preflight_crossing_expiry_holds_without_motion(self):
+        self.enable_hold()
+        async def read(*args):
+            await real_sleep(0.06)
+            return self.moving(40, 0)
+        self.client.read_gatt_char.side_effect = read
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.1):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_close_cover()
+        self.assertEqual(self.lift.phase, "standby")
+        self.assertEqual(self.lift.last_known["last_known_position"], 100)
+        self.assertEqual(self.client.read_gatt_char.await_count, 2)
+        self.assertFalse(self.writes())

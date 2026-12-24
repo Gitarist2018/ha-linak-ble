@@ -1,6 +1,15 @@
-# LINAK BLE TV-Lift · 1.3.8
+# LINAK BLE TV-Lift · 1.3.9
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.3.9
+
+Öffnen, Schließen und die authentifizierte Positionsdiagnose nutzen denselben Verbindungsaufbau mit bis zu drei Versuchen. Nur der Verbindungsaufbau wird bei vorübergehenden Problemen wiederholt. Ein abweichender Gerätename, ein fehlender LINAK-Dienst oder eine ausdrücklich abgelehnte Kopplung brechen den Versuch ab. Beim separaten Stopp bleiben die bisherigen Grenzen erhalten.
+
+- **Vier Sekunden für den Start.** Nach Ablauf wird der Richtungsbefehl verworfen. Ein bereits begonnener Bluetooth-Schreibvorgang oder die mechanische Reaktion kann länger dauern.
+- **Bis zu zwölf Sekunden insgesamt für den Verbindungsaufbau** im Modus „Fahrt mit Positionsüberwachung“ bei Bluetooth-Nachlauf größer null. Bei verspäteter Verbindung liest die Integration nur die Position. Bei gültigem Messwert ohne Bewegung bleibt die Verbindung für die gewählte Nachlaufzeit bereit. Das gilt auch, wenn die Startfrist während der Positionsprüfung verstreicht. Der Service meldet dann den abgelaufenen Auftrag als Fehler. Erst ein neuer ausdrücklicher Befehl kann eine Fahrt auslösen. Keine automatische Wiederholung in Automationen einrichten. Bei Nachlauf 0 und im Richtungstest gilt weiterhin die kurze Startfrist auch für den Aufbau.
+- **Letzter bekannter Stand.** Bei einem Messfehler bleibt der aktuelle Zustand unbekannt. Die Attribute `last_known_position` (Prozent), `last_known_raw`, `last_known_limit` und `last_known_at` zeigen die letzte gültige Ruheposition seit dem Laden der Integration. Dieser Wert kann veraltet sein und wird nicht für Fahrentscheidungen verwendet.
+- Bei unzuverlässigem Stopp in „Nur lesen“ bleiben. Die Impuls-Stoppfunktion ist unverändert experimentell.
 
 ## Änderungen in 1.3.8
 
@@ -80,7 +89,7 @@ Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste 
 
 - Der Richtungsbefehl beruht auf dem [IDÅSEN-Protokoll](https://github.com/newAM/idasen). Beim beobachteten Lift genügte ein Impuls zum vollständigen Schließen. Ein einzelner Bluetooth-Befehl kann auch nur eine kurze Bewegung auslösen. Der optionale Impuls-Stopp ist die einzige vorgesehene Wiederholung.
 - Die Integration liest 99fa0021, prüft vor der Fahrt zwei Messungen auf Stillstand und sendet über 99fa0002. Eine sinkende Position bedeutet bei den voreingestellten Werten Öffnen. Keine prozentuale Zielvorgabe. Beim Erreichen des Zielbereichs wartet die Überwachung auf Stillstand. Ein Stopp wird bei Bedienung der Stopptaste, fehlendem Fortschritt für 2,5 s, falscher Richtung, Lesefehler oder Zeitlimit von 35 s angefordert. Keine Sicherheitsabschaltung. Bei Verbindungsverlust kann der Lift weiterfahren.
-- Die Integration startet bis zu drei Verbindungsversuche beim Lesen und zwei vor einer Fahrt. Der Bluetooth-Client kann bei vorübergehenden Funkfehlern intern erneut ansetzen. Nach vier Sekunden ab Aufruf verfällt ein noch nicht gesendeter Fahrbefehl. Diagnosen und Fahrten teilen sich den Adapterzugriff. Konkurrierende Befehle werden nicht aufgereiht. Die Stopptaste fordert bei einer laufenden Coverfahrt einen Halt an. Die Taste „LINAK Test abbrechen“ beendet nur die Diagnose.
+- Die Integration startet bis zu drei Verbindungsversuche beim Lesen und vor einer Fahrt. Der Bluetooth-Client kann bei vorübergehenden Funkfehlern intern erneut ansetzen. Nach vier Sekunden ab Aufruf verfällt ein noch nicht gesendeter Fahrbefehl. Diagnosen und Fahrten teilen sich den Adapterzugriff. Konkurrierende Befehle werden nicht aufgereiht. Die Stopptaste fordert bei einer laufenden Coverfahrt einen Halt an. Die Taste „LINAK Test abbrechen“ beendet nur die Diagnose.
 - Ohne Nachlauf wird die Verbindung nach jeder Aktion freigegeben. Der Aufruf von `pair()` fordert bei ESPHome mit Bluedroid die Verschlüsselung der Verbindung an und kann eine Kopplung anstoßen. Es werden keine Schlüssel gelöscht.
 - Externe Bedienung wird erst bei der nächsten Messung sichtbar. Für automatische Aktualisierung ein Intervall von 60 bis 3600 Sekunden einstellen. Standard 0 ist aus. Abfragen belegen Bluetooth kurzzeitig. Nach einem Neustart oder einer Optionsänderung bleibt der Zustand bis zur nächsten Messung unbekannt. Die Attribute `raw_position`, `measured_at` und `limit` zeigen den letzten Messwert, die Zeit und die Endlage. Bei bestätigtem Zwischenstand ist `limit` gleich `between` und der Cover-Zustand `open`. Nach einem Messfehler werden alte Positionswerte verworfen.
 
@@ -116,4 +125,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.8 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.9 aus.
