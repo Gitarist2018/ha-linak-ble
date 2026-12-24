@@ -657,3 +657,103 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
             await self.lift.async_open_cover()
         self.assertEqual(self.writes(), ["4600"])
         self.assertEqual(self.lift._attr_current_cover_position, 100)
+
+    def enable_hold(self, seconds=15):
+        self.lift.options["keep_alive"] = seconds
+        self.client.is_connected = True
+        self.entry.async_create_background_task = lambda hass, coro, name: asyncio.create_task(coro)
+        self.addAsyncCleanup(self.lift.shutdown)
+
+    async def hold_after_open(self):
+        self.inputs(2670, 2670, 40, 40, 40, 40)
+        await self.lift.async_open_cover()
+        self.assertEqual(self.lift.phase, "standby")
+        self.assertTrue(self.lift._attr_extra_state_attributes["session_held"])
+        self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+
+    async def test_hold_reuses_and_releases_on_shutdown(self):
+        self.enable_hold()
+        await self.hold_after_open()
+        old = self.lift._held
+        self.inputs(40, 40, 2670, 2670, 2670, 2670)
+        await self.lift.async_close_cover()
+        await self.lift._expire(old)
+        self.client.connect.assert_awaited_once()
+        self.client.pair.assert_awaited_once()
+        self.client.disconnect.assert_not_awaited()
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        await self.lift.shutdown()
+        self.client.disconnect.assert_awaited_once()
+        self.assertIsNone(self.lift._held)
+
+    async def test_hold_timeout(self):
+        self.enable_hold(0.05)
+        await self.hold_after_open()
+        await real_sleep(0.12)
+        self.client.disconnect.assert_awaited_once()
+        self.assertEqual(self.lift.phase, "idle")
+        self.assertFalse(self.lift._attr_extra_state_attributes["session_held"])
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_hold_skips_poll_and_manual_read_releases(self):
+        self.enable_hold()
+        await self.hold_after_open()
+        n = self.client.read_gatt_char.await_count
+        await self.lift._refresh(None)
+        self.assertEqual(self.client.read_gatt_char.await_count, n)
+        self.inputs(40)
+        await self.lift.async_update()
+        self.client.connect.assert_awaited_once()
+        self.client.disconnect.assert_awaited_once()
+        self.assertIsNone(self.lift._held)
+
+    async def test_hold_read_failure_no_replay(self):
+        self.enable_hold()
+        await self.hold_after_open()
+        self.inputs(TimeoutError())
+        with self.assertRaises(HAError):
+            await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4600"])
+        self.client.disconnect.assert_awaited_once()
+        self.assertIsNone(self.lift._held)
+
+    async def test_hold_dropped_before_followup(self):
+        self.enable_hold()
+        await self.hold_after_open()
+        self.client.is_connected = False
+        self.inputs(40, 40, 2670, 2670, 2670, 2670)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.client.connect.await_count, 2)
+        self.assertEqual(self.client.pair.await_count, 2)
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        self.assertIsNone(self.lift._held)
+
+    async def test_confirmed_stop_resume_in_session(self):
+        self.enable_hold()
+        self.enable_pulse("drive")
+        self.inputs(2670, 2670, self.moving(2610, -30), self.moving(2590, -30), 2577, 2577)
+        async def hook(*args, **kwargs):
+            if self.client.write_gatt_char.await_count == 1:
+                await self.lift.async_stop_cover()
+        self.client.write_gatt_char.side_effect = hook
+        await self.lift.async_open_cover()
+        self.assertEqual(self.lift.stop_result, "stationary_between")
+        self.assertEqual(self.lift.phase, "standby")
+        self.inputs(2577, 2577, 40, 40, 40, 40)
+        await self.lift.async_open_cover()
+        self.client.connect.assert_awaited_once()
+        self.client.pair.assert_awaited_once()
+        self.assertEqual(self.writes(), ["4600", "4600", "4600"])
+
+    async def test_hold_never_after_unconfirmed_stop(self):
+        self.enable_hold()
+        self.enable_pulse("drive")
+        self.inputs(40, 40, self.moving(250), self.moving(290), 350, 400)
+        async def hook(*args, **kwargs):
+            if self.client.write_gatt_char.await_count == 1:
+                await self.lift.async_stop_cover()
+        self.client.write_gatt_char.side_effect = hook
+        with self.assertRaises(HAError):
+            await self.lift.async_close_cover()
+        self.client.disconnect.assert_awaited_once()
+        self.assertIsNone(self.lift._held)

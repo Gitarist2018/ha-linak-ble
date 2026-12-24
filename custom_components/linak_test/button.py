@@ -64,6 +64,8 @@ class Session:
     async def run(self, action):
         self.notify("Diagnose startet …")
         try:
+            if lift := getattr(self.entry.runtime_data, "lift", None):
+                await lift.release_session()
             data = self.entry.data
             if action == "position" and self.entry.runtime_data.lift is not None:
                 lift = self.entry.runtime_data.lift

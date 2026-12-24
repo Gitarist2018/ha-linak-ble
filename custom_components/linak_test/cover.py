@@ -1,5 +1,6 @@
 """HA cover backed by a measured position and one selected ESPHome proxy."""
 import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import logging
 
@@ -48,6 +49,8 @@ class Lift(CoverEntity):
         self.stop_requested = None
         self.stop_result = None
         self.stop_reason = None
+        self._held = None
+        self._timer = None
         self.events = []
         self.phase = "idle"
         self._attr_extra_state_attributes = {"mode": self.mode, "phase": "idle",
@@ -65,11 +68,89 @@ class Lift(CoverEntity):
         self.removing = True
         self.abort.set()
         await self.idle.wait()
+        await self.release_session()
+
+    def _take_session(self):
+        held, self._held = self._held, None
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        return held
+
+    async def release_session(self):
+        held = self._take_session()
+        if held is not None:
+            await held[1].aclose()
+            self._event("session released")
+
+    def _schedule_release(self, held):
+        if self._held is held and not self.removing:
+            self.entry.async_create_background_task(
+                self.hass, self._expire(held), "linak_release_session"
+            )
+
+    async def _expire(self, held):
+        if self._held is not held or self.removing:
+            return
+        runtime = self.entry.runtime_data
+        if runtime.busy:
+            # A diagnostic task takes over cleanup when it acquires the adapter.
+            self._timer = asyncio.get_running_loop().call_later(0.1, self._schedule_release, held)
+            return
+        runtime.busy = True
+        self.idle.clear()
+        try:
+            self.set_phase("disconnecting")
+            await self.release_session()
+        except Exception as exc:
+            self._event("disconnect unconfirmed")
+            _LOGGER.warning("LINAK Trennung nicht bestätigt: %s", exc)
+        finally:
+            runtime.busy = False
+            self.idle.set()
+            self.set_phase("idle")
+
+    @asynccontextmanager
+    async def _session(self, action, deadline):
+        """Transfer ownership of an authenticated connection between explicit commands."""
+        loop = asyncio.get_running_loop()
+        driving = action in ("open", "closed")
+        held = self._take_session()
+        client = None
+        stack = AsyncExitStack()
+        if held is not None:
+            previous, cleanup, until = held
+            if loop.time() < until and previous.is_connected:
+                stack = cleanup
+                client = previous
+                self._event("session reused")
+            else:
+                await cleanup.aclose()
+                self._event("session expired")
+        async with stack:
+            if client is None:
+                self.set_phase("connecting")
+                client = await stack.enter_async_context(connection(
+                    self.hass, self.entry.data, retries=2 if action == "read" else int(driving),
+                    abort=self.abort, connect_deadline=deadline,
+                ))
+            yield client
+            seconds = self.options.get("keep_alive", 0)
+            if (driving and self.mode == "drive" and seconds > 0 and not self.removing
+                    and self.phase == "confirming" and client.is_connected
+                    and self.stop_result not in ("pulse_skipped", "pulse_unconfirmed")):
+                until = loop.time() + seconds
+                self._held = (client, stack.pop_all(), until)
+                self._timer = loop.call_at(until, self._schedule_release, self._held)
+                self._event(f"session held {seconds}s")
+            else:
+                self.set_phase("disconnecting")
 
     def _publish(self):
         self._attr_extra_state_attributes = {
             **self._attr_extra_state_attributes,
             "phase": self.phase,
+            "session_held": self._held is not None,
             "ready": (not self.removing and not self.entry.runtime_data.busy
                       and self.mode in ("test", "drive")),
             "command_log": list(self.events),
@@ -127,6 +208,8 @@ class Lift(CoverEntity):
             raise
 
     async def _refresh(self, now):
+        if self._held is not None:
+            return
         await self.async_update()
         if not self.removing:
             self.async_write_ha_state()
@@ -190,11 +273,7 @@ class Lift(CoverEntity):
         stop_deadline = (asyncio.get_running_loop().time() + STANDALONE_CONNECT_SECONDS
                          if action == "stop" else None)
         try:
-            self.set_phase("connecting")
-            async with connection(self.hass, self.entry.data,
-                                  retries=2 if action == "read" else int(driving),
-                                  abort=self.abort,
-                                  connect_deadline=deadline if driving else stop_deadline) as client:
+            async with self._session(action, deadline if driving else stop_deadline) as client:
                 if driving:
                     self.set_phase("checking_position")
                     await move(client, self.options, action == "open",
@@ -212,7 +291,6 @@ class Lift(CoverEntity):
                     else:
                         value, speed = await sample(client)
                     self._record(value, speed=speed)
-                self.set_phase("disconnecting")
         except asyncio.CancelledError:
             self._record(None)
             raise
@@ -238,4 +316,4 @@ class Lift(CoverEntity):
             runtime.busy = False
             self.operation = None
             self.idle.set()
-            self.set_phase("idle")
+            self.set_phase("standby" if self._held is not None else "idle")

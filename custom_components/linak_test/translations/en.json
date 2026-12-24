@@ -23,6 +23,7 @@
           "opened": "Open raw value",
           "closed": "Closed raw value",
           "tolerance": "Endpoint tolerance",
+          "keep_alive": "Keep Bluetooth connected after travel (0–30 seconds, 0 = disconnect immediately)",
           "interval": "Polling interval (0 or 60–3600 seconds)"
         }
       }

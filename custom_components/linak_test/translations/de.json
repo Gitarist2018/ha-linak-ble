@@ -23,6 +23,7 @@
           "opened": "Rohwert geöffnet",
           "closed": "Rohwert geschlossen",
           "tolerance": "Toleranz je Endlage (Rohwerte)",
+          "keep_alive": "Bluetooth-Nachlauf nach Fahrt (0–30 Sekunden, 0 = sofort trennen)",
           "interval": "Abfrageintervall (0 oder 60–3600 Sekunden)"
         }
       }

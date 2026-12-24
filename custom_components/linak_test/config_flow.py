@@ -69,6 +69,7 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
         for key, default, low, high in (
             ("opened", 40, 0, 65534), ("closed", 2670, 0, 65534),
             ("tolerance", 5, 0, 100), ("interval", 0, 0, 3600),
+            ("keep_alive", 0, 0, 30),
         ):
             schema[vol.Required(key, default=opts.get(key, default))] = vol.All(
                 vol.Coerce(int), vol.Range(min=low, max=high)
