@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "route": "Empfänger und Bluetooth-Adapter"
+        }
+      }
+    },
+    "abort": {
+      "not_seen": "Kein BLE2LIN über einen verbindungsfähigen Adapter sichtbar. Aktives Scanning prüfen und Einrichtung erneut starten.",
+      "already_configured": "Dieser Empfänger ist schon eingerichtet."
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "route": "Receiver and Bluetooth adapter"
+        }
+      }
+    },
+    "abort": {
+      "not_seen": "No BLE2LIN detected via a connectable adapter. Check active scanning and retry.",
+      "already_configured": "Receiver already configured."
+    }
+  }
+}
