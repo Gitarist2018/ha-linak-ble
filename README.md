@@ -1,6 +1,13 @@
-# LINAK BLE TV-Lift · 1.3.3
+# LINAK BLE TV-Lift · 1.3.4
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.3.4
+
+- Ein bestätigter Zwischenhalt erscheint in Home Assistant als teilweise geöffnet. **Der Zustand `open` umfasst damit auch Zwischenpositionen.** Für vollständig geöffnet in Automationen das Attribut `limit` auf `open` prüfen. `current_position` ist der aus den beiden Endlagen geschätzte Hubanteil. Zwischenwerte werden auf 1 bis 99 % begrenzt. Es gibt keine prozentuale Zielvorgabe.
+- Das Attribut `ready` zeigt, ob die Integration frei für eine neue Fahrt ist. Es bestätigt weder Funkempfang noch mechanischen Stillstand. Während einer Fahrt kann Stopp auch bei `ready: false` angefordert werden. Vor dem Weiterfahren nach einem Zwischenhalt erst den Stillstand vor Ort und dann `ready: true` prüfen. Bei `disconnecting` wird die Verbindung noch freigegeben. Fahrbefehle während einer laufenden Aktion werden verworfen. Ein zweiter Richtungsklick wird nicht als Stopp gewertet.
+- `command_log` enthält die letzten zwölf Ereignisse mit UTC-Zeit. `connecting` umfasst Verbindungsaufbau und Authentifizierung, `checking_position` die Prüfung vor dem Start, `sending` den Startversuch und `monitoring` die Überwachung. `stop received` bedeutet Eingang in der Integration. `rejected: busy` bedeutet, dass ein Befehl während einer laufenden Aktion abgewiesen wurde. `standalone_stop` versucht nur den bisherigen separaten Stopp. Das Protokoll wird beim Neuladen zurückgesetzt.
+- Ein manueller Stopp, der während der Positionsabfrage ankommt, wird vor der Prüfung auf fehlenden Fortschritt berücksichtigt. Ein erfolgreicher Stopp oder eine zuverlässige Weiterfahrt am echten Lift ist damit nicht garantiert. Die Zeitgrenzen für den Impuls bleiben unverändert.
 
 ## Änderungen in 1.3.3
 
@@ -50,7 +57,7 @@ Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste 
 - Die Integration liest 99fa0021, prüft vor der Fahrt zwei Messungen auf Stillstand und sendet über 99fa0002. Eine sinkende Position bedeutet bei den voreingestellten Werten Öffnen. Keine prozentuale Zielvorgabe. Beim Erreichen des Zielbereichs wartet die Überwachung auf Stillstand. Ein Stopp wird bei Bedienung der Stopptaste, fehlendem Fortschritt für 2,5 s, falscher Richtung, Lesefehler oder Zeitlimit von 35 s angefordert. Keine Sicherheitsabschaltung. Bei Verbindungsverlust kann der Lift weiterfahren.
 - Die Integration startet bis zu drei Verbindungsversuche beim Lesen und zwei vor einer Fahrt. Der Bluetooth-Client kann bei vorübergehenden Funkfehlern intern erneut ansetzen. Nach acht Sekunden ab Aufruf verfällt ein noch nicht gesendeter Fahrbefehl. Diagnosen und Fahrten teilen sich den Adapterzugriff. Konkurrierende Befehle werden nicht aufgereiht. Die Stopptaste fordert bei einer laufenden Coverfahrt einen Halt an. Die Taste „LINAK Test abbrechen“ beendet nur die Diagnose.
 - Die Verbindung wird nach jeder Aktion freigegeben. Der Aufruf von `pair()` fordert bei ESPHome mit Bluedroid die Verschlüsselung der Verbindung an und kann eine Kopplung anstoßen. Es werden keine Schlüssel gelöscht.
-- Externe Bedienung wird erst bei der nächsten Messung sichtbar. Für automatische Aktualisierung ein Intervall von 60 bis 3600 Sekunden einstellen. Standard 0 ist aus. Abfragen belegen Bluetooth kurzzeitig. Nach einem Neustart oder einer Optionsänderung bleibt der Zustand bis zur nächsten Messung unbekannt. Die Attribute `raw_position`, `measured_at` und `limit` zeigen den letzten Messwert, die Zeit und die Endlage. Bei Zwischenstand ist `limit` gleich `between` und der Cover-Zustand unbekannt. Nach einem Messfehler werden alte Positionswerte verworfen.
+- Externe Bedienung wird erst bei der nächsten Messung sichtbar. Für automatische Aktualisierung ein Intervall von 60 bis 3600 Sekunden einstellen. Standard 0 ist aus. Abfragen belegen Bluetooth kurzzeitig. Nach einem Neustart oder einer Optionsänderung bleibt der Zustand bis zur nächsten Messung unbekannt. Die Attribute `raw_position`, `measured_at` und `limit` zeigen den letzten Messwert, die Zeit und die Endlage. Bei bestätigtem Zwischenstand ist `limit` gleich `between` und der Cover-Zustand `open`. Nach einem Messfehler werden alte Positionswerte verworfen.
 
 ## Koppeln und Wiederverbindung prüfen (ab 1.2.0)
 
@@ -84,4 +91,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.3 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.4 aus.

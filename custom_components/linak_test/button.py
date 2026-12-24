@@ -52,10 +52,14 @@ class Session:
         )
 
         self.task.add_done_callback(self._release)
+        if lift := getattr(runtime, "lift", None):
+            lift.set_phase("diagnostic")
 
     def _release(self, task):
         if self.task is task:
             self.entry.runtime_data.busy = False
+            if lift := getattr(self.entry.runtime_data, "lift", None):
+                lift.set_phase("idle")
 
     async def run(self, action):
         self.notify("Diagnose startet …")

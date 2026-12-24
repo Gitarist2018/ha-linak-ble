@@ -173,7 +173,8 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
 
 
 async def move(client, options, opening, abort, update, expires, *,
-               stop_time=lambda: None, enabled=lambda: True, report=lambda result, reason=None: None):
+               stop_time=lambda: None, enabled=lambda: True, report=lambda result, reason=None: None,
+               phase=lambda name: None):
     """Run only once. Stop on interruption, wrong direction or uncertain feedback."""
     mode = options.get("mode", "read")
     if mode not in ("test", "drive"):
@@ -204,7 +205,9 @@ async def move(client, options, opening, abort, update, expires, *,
     changed = monotonic()
     try:
         async with asyncio.timeout(35):
+            phase("sending")
             await send(client, command)
+            phase("monitoring")
             if mode == "test":
                 await pause(abort, 0.4)
             else:
@@ -224,6 +227,8 @@ async def move(client, options, opening, abort, update, expires, *,
                         # The controller owns its end stops.
                         settled = True
                         break
+                    if abort.is_set():
+                        break
                     if monotonic() - changed > 2.5:
                         raise LiftError("Keine weitere Bewegung gemessen. Keine Befehlswiederholung.")
             # Only a successful start and a deliberate stop may authorize a pulse.
@@ -233,6 +238,7 @@ async def move(client, options, opening, abort, update, expires, *,
                 requested = asyncio.get_running_loop().time()
             if (not settled and options.get("pulse_stop", False)
                     and requested is not None and enabled()):
+                phase("checking_stop")
                 reason = await pulse_block_reason(
                     client, options, last, sign, requested,
                     lambda: enabled() and not (startup and abort.is_set()), startup=startup,
@@ -253,6 +259,7 @@ async def move(client, options, opening, abort, update, expires, *,
                 await send(client, STOP)
             except Exception as exc:
                 raise LiftError("Stopp nicht bestätigt! Lift vor Ort prüfen.") from exc
+    phase("confirming")
     final = await confirm_stillness(client)
     endpoint(final, options)
     if pulse_sent:

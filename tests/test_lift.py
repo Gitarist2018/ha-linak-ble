@@ -93,7 +93,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.inputs(40,40,60,60)
         await self.lift.async_close_cover()
         self.assertEqual(self.writes(), ["4700","ff00"])
-        self.assertIsNone(self.lift._attr_is_closed)
+        self.assertFalse(self.lift._attr_is_closed)
         self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "between")
 
     async def test_already_there(self):
@@ -265,7 +265,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
     async def test_previous_limit_is_between(self):
         self.inputs(1212)
         await self.lift.async_update()
-        self.assertIsNone(self.lift._attr_is_closed)
+        self.assertFalse(self.lift._attr_is_closed)
         self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "between")
 
     def enable_pulse(self, mode="test"):
@@ -441,3 +441,68 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         await self.lift.async_close_cover()
         self.assertEqual(self.writes(), ["4700", "ff00"])
         self.assertIn("abgebrochen", self.lift.stop_reason)
+
+    async def test_real_partial_position_resume_both_directions(self):
+        for opening, target, command in [(True, 40, "4600"), (False, 2670, "4700")]:
+            self.client.write_gatt_char.reset_mock()
+            self.inputs(2577, 2577, 2577, target, target, target, target)
+            await self.lift.async_update()
+            self.assertEqual(self.lift._attr_current_cover_position, 4)
+            self.assertFalse(self.lift._attr_is_closed)
+            self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+            if opening:
+                await self.lift.async_open_cover()
+            else:
+                await self.lift.async_close_cover()
+            self.assertEqual(self.writes(), [command])
+            self.assertEqual(self.lift._attr_current_cover_position, 100 if opening else 0)
+
+    async def test_stop_disconnect_then_resume(self):
+        self.enable_pulse("drive")
+        self.inputs(2670, 2670, self.moving(2610, -30), self.moving(2590, -30), 2577, 2577)
+        async def hook(*args, **kwargs):
+            if self.client.write_gatt_char.await_count == 1:
+                await self.lift.async_stop_cover()
+        async def during_disconnect():
+            attrs = self.lift._attr_extra_state_attributes
+            self.assertFalse(attrs["ready"])
+            self.assertEqual(attrs["phase"], "disconnecting")
+            with self.assertRaisesRegex(HAError, "belegt"):
+                await self.lift.async_close_cover()
+        self.client.write_gatt_char.side_effect = hook
+        self.client.disconnect.side_effect = during_disconnect
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600", "4600"])
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertTrue(attrs["ready"])
+        self.assertEqual(attrs["limit"], "between")
+        self.assertTrue(any("stop received" in e for e in attrs["command_log"]))
+        self.assertTrue(any("rejected: busy" in e for e in attrs["command_log"]))
+        self.client.disconnect.side_effect = None
+        self.inputs(2577, 2577, 2670, 2670, 2670, 2670)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4600", "4600", "4700"])
+        self.assertTrue(self.lift._attr_is_closed)
+
+    async def test_unknown_position_does_not_get_percentage(self):
+        self.inputs(3000)
+        await self.lift.async_update()
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertIsNone(self.lift._attr_is_closed)
+
+    async def test_failed_connection_releases_busy(self):
+        self.client.connect.side_effect = RuntimeError("no response")
+        with self.assertRaises(HAError):
+            await self.lift.async_open_cover()
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertTrue(attrs["ready"])
+        self.assertTrue(any("connecting failed" in e for e in attrs["command_log"]))
+        self.assertFalse(self.writes())
+
+    async def test_diagnostic_ready(self):
+        self.runtime.busy = True
+        self.lift.set_phase("diagnostic")
+        self.assertFalse(self.lift._attr_extra_state_attributes["ready"])
+        self.runtime.busy = False
+        self.lift.set_phase("idle")
+        self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
