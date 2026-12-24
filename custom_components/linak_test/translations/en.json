@@ -16,9 +16,10 @@
     "step": {
       "init": {
         "title": "TV-Lift",
-        "description": "Supervise tests and clear the path. Test requests a stop 0.4 s after a pulse. Motion may continue. Verify direction and stop before using drive mode. Bluetooth is not an emergency stop. Set interval to 0 to disable polling.",
+        "description": "Supervise with clear travel and independent stop control. The direction test starts the stop check after 0.4 s. Pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Bluetooth is not an emergency stop. Interval 0 disables polling.",
         "data": {
           "mode": "Mode",
+          "pulse_stop": "Experimental pulse stop",
           "opened": "Open raw value",
           "closed": "Closed raw value",
           "tolerance": "Endpoint tolerance",

@@ -1,11 +1,20 @@
-# LINAK BLE TV-Lift · 1.3.1
+# LINAK BLE TV-Lift · 1.3.2
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Experimenteller Impuls-Stopp ab 1.3.2
+
+Die Option „Experimenteller Impuls-Stopp“ ist standardmäßig aus. Endlagen, Betriebsart und Kopplung bleiben erhalten. Nur mit freiem Fahrweg, unter Aufsicht und mit unabhängiger lokaler Stoppmöglichkeit testen. Ein erneuter Richtungsimpuls kann eine Bewegung auslösen. Das Verhalten der Originaltasten ist für Bluetooth bislang unbestätigt.
+
+- Im Richtungstest beginnt die Prüfung etwa 0,4 s nach der Bestätigung des Startbefehls. Bei überwachter Fahrt löst die Stopptaste die Prüfung aus. Die Verbindung muss noch zur selben Fahrt gehören. Für Fahrten per Fernbedienung oder Relais wird keine Richtung geraten.
+- Zwei neue Messungen im Abstand von mindestens 90 ms müssen Bewegung in der befohlenen Richtung zeigen. Beide müssen zwischen den Endlagen liegen. Pro Antwort sind höchstens 200 ms vorgesehen, für die Entscheidung insgesamt 650 ms. Der Restweg muss über 15 % des Hubs und über dem geschätzten Weg für 1,5 s liegen. Das sind experimentelle Filter. Übertragung, mechanische Verzögerung und zwischenzeitliche Bedienung können das Ergebnis verändern.
+- Nur wenn alle Prüfungen erfüllt sind, wird einmal der gleiche Richtungsimpuls gesendet. Andernfalls bleibt es beim bisherigen Stoppversuch mit `ff00`, der bei diesem Lift wirkungslos sein kann. Kein automatischer weiterer Richtungsimpuls bei Fehlern. Die Prüfungen garantieren keinen Halt.
+- Das Cover-Attribut `last_stop_check` meldet `pulse_skipped` bei ausgelassenem Impuls, `pulse_unconfirmed` bei einem Versuch ohne bestätigten Zwischenhalt und `stationary_between` bei zwei gleichen Zwischenpositionen mit Bewegungswert null. Auch dann bleibt die Ursache des Stillstands offen. Beim nächsten Fahrvorgang wird das Attribut zurückgesetzt.
 
 ## Änderungen in 1.3.1
 
 - Neue Voreinstellungen sind 40 für geöffnet und 2670 für geschlossen. Gespeicherte Einstellungen bleiben erhalten. Wer zuvor 1212 eingetragen hat, prüft die tatsächliche geschlossene Position in „Nur lesen“ und korrigiert den Wert in den Optionen. Dafür ist keine neue Kopplung nötig.
-- Alle Verbindungen nutzen den von der Bluetooth-Integration bereitgestellten `bleak-retry-connector`. Nur der Verbindungsaufbau darf wiederholt werden. Pro Fahranforderung wird maximal ein Richtungsimpuls gesendet.
+- Alle Verbindungen nutzen den von der Bluetooth-Integration bereitgestellten `bleak-retry-connector`. Nur der Verbindungsaufbau darf wiederholt werden. Pro Fahranforderung wird maximal ein Startimpuls gesendet.
 - Beim Lesen bleiben auch Messwerte außerhalb der konfigurierten Endlagen sichtbar. Das Attribut `limit` zeigt dann `out_of_range`, der Zustand bleibt unbekannt und eine Fahrt aus dieser Position ist gesperrt. `raw_speed` enthält bei der Positionsabfrage den Bewegungswert.
 - **Stopp am TV-Lift ist unbestätigt.** Bei einem Test fuhr der Lift trotz Stoppanforderung bis zur Endlage. Bei diesem Verhalten in „Nur lesen“ bleiben. Bei manueller Stoppanforderung und nach dem Richtungstest werden zwei Messungen verglichen. Eine Fehlermeldung nennt bei anhaltender Bewegung beide Rohwerte und Bewegungswerte. Eine bestätigte Bluetooth-Übertragung garantiert keinen mechanischen Halt.
 - Der Stopp erfolgt mit `ff00` über `99fa0002`. Die [IDÅSEN-Bibliothek](https://github.com/newAM/idasen/blob/master/idasen/__init__.py) verwendet zusätzlich `0180` über `99fa0031`. Für diesen TV-Lift ist die Wirkung dieses zweiten Befehls ungeklärt. Die Integration sendet ihn nicht.
@@ -21,12 +30,12 @@ Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste 
 1. Andere Bluetooth-Steuerungen wie IKEA IDÅSEN deaktiviert lassen. Den bisherigen Adapter und Eintrag behalten. Die bisherige Relaisautomation vorerst nicht auf das neue Cover umstellen.
 2. Unter Einstellungen → Geräte & Dienste → Entitäten nach „Männertraum“ suchen. Vorgesehene ID ist `cover.maennertraum`. Bei einem Namenskonflikt die tatsächliche ID prüfen. „LINAK Position authentifiziert lesen“ aktualisiert das Cover. Alternativ die Aktion `homeassistant.update_entity` auf das Cover anwenden.
 3. Im Integrationseintrag über das Zahnrad die Optionen öffnen. Die Beispielwerte 40 für geöffnet und 2670 für geschlossen stammen von einem konkreten Lift. Nur nutzen, wenn sie zu den gemessenen Endlagen passen. Toleranz standardmäßig ±5 in Rohwerten. Die Werte werden nie als Zielposition in die Steuerung geschrieben.
-4. Zum ersten Test nur „Richtungstest mit Stoppanforderung“ wählen. Fahrweg freihalten, Lift im Blick behalten und eine unabhängige Möglichkeit zum Anhalten bereithalten. Bluetooth kann ausfallen und die Fernbedienung kann während der Verbindung blockiert sein. Ohne sichere lokale Stoppmöglichkeit bei „Nur lesen“ bleiben. Aus einer bekannten Endlage die Gegenrichtung einmal betätigen. Der Test sendet nach der Bestätigung des Fahrbefehls nach etwa 0,4 s eine Stoppanforderung. Das ist keine garantierte Bewegungsdauer. Bei fehlender Reaktion, falscher Richtung oder unzuverlässigem Stopp keine weitere Fahrt über Bluetooth starten.
+4. Zum ersten Test nur „Richtungstest mit Stoppanforderung“ wählen. Fahrweg freihalten, Lift im Blick behalten und eine unabhängige Möglichkeit zum Anhalten bereithalten. Bluetooth kann ausfallen und die Fernbedienung kann während der Verbindung blockiert sein. Ohne sichere lokale Stoppmöglichkeit bei „Nur lesen“ bleiben. Aus einer bekannten Endlage die Gegenrichtung einmal betätigen. Der Test beginnt etwa 0,4 s nach der Bestätigung des Fahrbefehls mit dem Stoppversuch. Das ist keine garantierte Bewegungsdauer. Bei fehlender Reaktion, falscher Richtung oder unzuverlässigem Stopp keine weitere Fahrt über Bluetooth starten.
 5. Erst nach geprüfter Richtung und Stoppfunktion „Fahrt mit Positionsüberwachung“ wählen. Öffnen und Schließen senden jeweils einmal einen Richtungsbefehl. Die Steuerung übernimmt die Fahrt und hält an ihren hinterlegten Endlagen. Die Integration beobachtet den Positionswert. Sie sendet keinen zweiten Impuls zum Weiterfahren und keinen zusätzlichen Stopp bei regulär gemeldetem Stillstand im Zielbereich.
 
 ## Verhalten und Grenzen
 
-- Der Richtungsbefehl beruht auf dem [IDÅSEN-Protokoll](https://github.com/newAM/idasen). Beim beobachteten Lift genügte ein Impuls zum vollständigen Schließen. Ein einzelner Bluetooth-Befehl kann auch nur eine kurze Bewegung auslösen. Keine automatische Wiederholung eines Fahrbefehls.
+- Der Richtungsbefehl beruht auf dem [IDÅSEN-Protokoll](https://github.com/newAM/idasen). Beim beobachteten Lift genügte ein Impuls zum vollständigen Schließen. Ein einzelner Bluetooth-Befehl kann auch nur eine kurze Bewegung auslösen. Der optionale Impuls-Stopp ist die einzige vorgesehene Wiederholung.
 - Die Integration liest 99fa0021, prüft vor der Fahrt zwei Messungen auf Stillstand und sendet über 99fa0002. Eine sinkende Position bedeutet bei den voreingestellten Werten Öffnen. Keine prozentuale Zielvorgabe. Beim Erreichen des Zielbereichs wartet die Überwachung auf Stillstand. Ein Stopp wird bei Bedienung der Stopptaste, fehlendem Fortschritt für 2,5 s, falscher Richtung, Lesefehler oder Zeitlimit von 35 s angefordert. Keine Sicherheitsabschaltung. Bei Verbindungsverlust kann der Lift weiterfahren.
 - Die Integration startet bis zu drei Verbindungsversuche beim Lesen und zwei vor einer Fahrt. Der Bluetooth-Client kann bei vorübergehenden Funkfehlern intern erneut ansetzen. Nach acht Sekunden ab Aufruf verfällt ein noch nicht gesendeter Fahrbefehl. Diagnosen und Fahrten teilen sich den Adapterzugriff. Konkurrierende Befehle werden nicht aufgereiht. Die Stopptaste fordert bei einer laufenden Coverfahrt einen Halt an. Die Taste „LINAK Test abbrechen“ beendet nur die Diagnose.
 - Die Verbindung wird nach jeder Aktion freigegeben. Der Aufruf von `pair()` fordert bei ESPHome mit Bluedroid die Verschlüsselung der Verbindung an und kann eine Kopplung anstoßen. Es werden keine Schlüssel gelöscht.
@@ -64,4 +73,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.1 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.2 aus.

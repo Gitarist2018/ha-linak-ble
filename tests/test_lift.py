@@ -9,6 +9,9 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 
 
+real_sleep = asyncio.sleep
+
+
 class Feature(IntFlag):
     OPEN = 1
     CLOSE = 2
@@ -264,3 +267,98 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         await self.lift.async_update()
         self.assertIsNone(self.lift._attr_is_closed)
         self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "between")
+
+    def enable_pulse(self, mode="test"):
+        self.lift.options.update(mode=mode, pulse_stop=True)
+        async def timing(seconds):
+            if seconds == 0.10:
+                await real_sleep(seconds)
+        motor.asyncio.sleep.side_effect = timing
+
+    @staticmethod
+    def moving(position, speed=12):
+        return struct.pack("<Hh", position, speed)
+
+    async def test_pulse_close(self):
+        self.enable_pulse()
+        self.inputs(40, 40, self.moving(205), self.moving(231), 260, 260)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "4700"])
+        self.assertEqual(self.lift._attr_extra_state_attributes["last_stop_check"],
+                         "stationary_between")
+
+    async def test_manual_stop_during_open_once(self):
+        self.enable_pulse("drive")
+        self.inputs(2670, 2670, self.moving(2400, -20), self.moving(2370, -20), 2350, 2350)
+        async def hook(*args, **kwargs):
+            await self.lift.async_stop_cover()
+            await self.lift.async_stop_cover()
+        self.client.write_gatt_char.side_effect = hook
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600", "4600"])
+        self.assertEqual(self.client.connect.await_count, 1)
+
+    async def test_no_pulse_when_idle(self):
+        self.enable_pulse("drive")
+        self.inputs(550, 550)
+        await self.lift.async_stop_cover()
+        self.assertEqual(self.writes(), ["ff00"])
+
+    async def test_reject_unsafe_pulses(self):
+        self.enable_pulse()
+        m = self.moving
+        for checks in [(40,), (250,), (m(260), m(250)), (m(250), m(260, -5)),
+                       (m(250), m(250)), (m(2600), m(2630)), (m(800), m(1100)),
+                       (m(250), 260), (m(250), TimeoutError()), (m(250), 3000)]:
+            with self.subTest(checks=checks):
+                motor.monotonic.side_effect = monotonic
+                self.client.write_gatt_char.reset_mock()
+                self.inputs(40, 40, *checks, 600, 600)
+                await self.lift.async_close_cover()
+                self.assertEqual(self.writes(), ["4700", "ff00"])
+                self.assertEqual(self.lift.stop_result, "pulse_skipped")
+
+    async def test_stale_stop(self):
+        self.enable_pulse("drive")
+        self.inputs(40, 40, 200, 200)
+        async def hook(*args, **kwargs):
+            await self.lift.async_stop_cover()
+            self.lift.stop_requested -= 1
+        self.client.write_gatt_char.side_effect = hook
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "ff00"])
+
+    async def test_slow_read(self):
+        self.enable_pulse()
+        async def slow(*args):
+            await real_sleep(0.24)
+            return self.moving(300)
+        self.client.read_gatt_char.side_effect = slow
+        self.assertFalse(await motor.pulse_allowed(
+            self.client, self.lift.options, 40, 1, asyncio.get_running_loop().time(), lambda: True))
+
+    async def test_shutdown_does_not_repeat(self):
+        self.enable_pulse("drive")
+        self.inputs(40, 40, 500, 500)
+        async def hook(*args, **kwargs):
+            self.lift.removing = True
+            self.lift.abort.set()
+        self.client.write_gatt_char.side_effect = hook
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "ff00"])
+
+    async def test_unconfirmed_pulse_never_replayed(self):
+        self.enable_pulse()
+        self.inputs(40, 40, self.moving(200), self.moving(225))
+        self.client.write_gatt_char.side_effect = [None, TimeoutError()]
+        with self.assertRaisesRegex(HAError, "Stoppimpuls"):
+            await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "4700"])
+        self.assertEqual(self.lift.stop_result, "pulse_unconfirmed")
+
+    async def test_no_false_success_at_endpoint(self):
+        self.enable_pulse()
+        self.inputs(40, 40, self.moving(200), self.moving(225), 2670, 2670)
+        with self.assertRaisesRegex(HAError, "Zwischenstopp"):
+            await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "4700"])

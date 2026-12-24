@@ -44,6 +44,8 @@ class Lift(CoverEntity):
         self.idle.set()
         self.operation = None
         self.removing = False
+        self.stop_requested = None
+        self.stop_result = None
         self._attr_extra_state_attributes = {"mode": self.mode}
 
     async def async_added_to_hass(self):
@@ -70,6 +72,8 @@ class Lift(CoverEntity):
             "raw_position": value, "raw_speed": speed if value is not None else None, "limit": state, "mode": self.mode,
             "measured_at": datetime.now(timezone.utc).isoformat() if value is not None else None,
         }
+        if self.stop_result:
+            self._attr_extra_state_attributes["last_stop_check"] = self.stop_result
         if self.hass:
             self.async_write_ha_state()
 
@@ -109,10 +113,15 @@ class Lift(CoverEntity):
 
     async def async_stop_cover(self, **kwargs):
         if self.operation in ("open", "closed"):
+            if not self.abort.is_set():
+                self.stop_requested = asyncio.get_running_loop().time()
             self.abort.set()
             return
         if self.mode != "read":
             await self._run("stop")
+
+    def _report_stop(self, result):
+        self.stop_result = result
 
     async def _run(self, action):
         runtime = self.entry.runtime_data
@@ -125,6 +134,9 @@ class Lift(CoverEntity):
         self.operation = action
         self.idle.clear()
         self.abort.clear()
+        self.stop_requested = None
+        if driving:
+            self.stop_result = None
         deadline = monotonic() + 8
         try:
             async with connection(self.hass, self.entry.data,
@@ -132,7 +144,10 @@ class Lift(CoverEntity):
                                   abort=self.abort) as client:
                 if driving:
                     await move(client, self.options, action == "open",
-                               self.abort, self._record, deadline)
+                               self.abort, self._record, deadline,
+                               stop_time=lambda: self.stop_requested,
+                               enabled=lambda: not self.removing,
+                               report=self._report_stop)
                 else:
                     if action == "stop":
                         await send(client, STOP)

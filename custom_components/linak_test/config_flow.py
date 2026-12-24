@@ -63,7 +63,8 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
         opts = user_input or self.config_entry.options
         schema = {
             vol.Required("mode", default=opts.get("mode", "read")):
-                selector.SelectSelector({"options": ["read", "test", "drive"], "translation_key": "mode"})
+                selector.SelectSelector({"options": ["read", "test", "drive"], "translation_key": "mode"}),
+            vol.Required("pulse_stop", default=opts.get("pulse_stop", False)): bool,
         }
         for key, default, low, high in (
             ("opened", 40, 0, 65534), ("closed", 2670, 0, 65534),

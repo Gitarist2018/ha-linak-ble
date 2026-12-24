@@ -103,7 +103,42 @@ async def pause(abort, seconds):
         pass
 
 
-async def move(client, options, opening, abort, update, expires):
+async def pulse_allowed(client, options, last, sign, requested, enabled):
+    """Bound the decision time. BLE delivery itself has no hard deadline."""
+    clock = asyncio.get_running_loop().time
+    deadline = requested + 0.65
+    if clock() >= deadline:
+        return False
+    try:
+        async with asyncio.timeout_at(deadline):
+            before = clock()
+            first, v1 = await sample(client, options)
+            middle = clock()
+            if middle - before > 0.2 or (first - last) * sign < 0:
+                return False
+            if endpoint(first, options) != "between" or v1 * sign <= 0:
+                return False
+            await asyncio.sleep(0.10)
+            before_second = clock()
+            second, v2 = await sample(client, options)
+            now = clock()
+            if now >= deadline or now - before_second > 0.2 or v2 * sign <= 0:
+                return False
+            delta = (second - first) * sign
+            if delta <= 0 or endpoint(second, options) != "between":
+                return False
+            low, high = sorted((options.get("opened", 40), options.get("closed", 2670)))
+            remaining = (high - second if sign > 0 else second - low) - options.get("tolerance", 5)
+            # Conservative estimate from the observed travel, independent of speed units.
+            gap = before_second - middle
+            return (gap >= 0.09 and remaining > 0.15 * (high - low)
+                    and remaining * gap > 1.5 * delta and enabled())
+    except Exception:
+        return False
+
+
+async def move(client, options, opening, abort, update, expires, *,
+               stop_time=lambda: None, enabled=lambda: True, report=lambda result: None):
     """Run only once. Stop on interruption, wrong direction or uncertain feedback."""
     mode = options.get("mode", "read")
     if mode not in ("test", "drive"):
@@ -128,10 +163,13 @@ async def move(client, options, opening, abort, update, expires):
         raise LiftError("Verbindungsaufbau zu lang. Kein Fahrbefehl gesendet.")
     last = value
     settled = False
+    pulse_sent = False
+    stop_attempted = False
+    command = INCREASE if sign > 0 else DECREASE
     changed = monotonic()
     try:
         async with asyncio.timeout(35):
-            await send(client, INCREASE if sign > 0 else DECREASE)
+            await send(client, command)
             if mode == "test":
                 await pause(abort, 0.4)
             else:
@@ -153,14 +191,34 @@ async def move(client, options, opening, abort, update, expires):
                         break
                     if monotonic() - changed > 2.5:
                         raise LiftError("Keine weitere Bewegung gemessen. Keine Befehlswiederholung.")
+            # Only a successful start and a deliberate stop may authorize a pulse.
+            requested = stop_time()
+            if mode == "test" and not abort.is_set():
+                requested = asyncio.get_running_loop().time()
+            if (not settled and options.get("pulse_stop", False)
+                    and requested is not None and enabled()):
+                if await pulse_allowed(client, options, last, sign, requested, enabled):
+                    stop_attempted = True
+                    report("pulse_unconfirmed")
+                    try:
+                        await send(client, command)
+                    except Exception as exc:
+                        raise LiftError("Stoppimpuls unbestätigt. Lift vor Ort prüfen.") from exc
+                    pulse_sent = True
+                else:
+                    report("pulse_skipped")
     finally:
-        if not settled:
+        if not settled and not stop_attempted:
             try:
                 await send(client, STOP)
             except Exception as exc:
                 raise LiftError("Stopp nicht bestätigt! Lift vor Ort prüfen.") from exc
     final = await confirm_stillness(client)
     endpoint(final, options)
+    if pulse_sent:
+        if endpoint(final, options) != "between" or (final - start) * sign <= 0:
+            raise LiftError("Kein Zwischenstopp nachgewiesen. Lift vor Ort prüfen.")
+        report("stationary_between")
     update(final, None)
     if (final - start) * sign < 0:
         raise LiftError("Falsche Richtung gemessen. Keine weitere Fahrt starten.")

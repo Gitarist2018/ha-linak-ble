@@ -16,9 +16,10 @@
     "step": {
       "init": {
         "title": "TV-Lift",
-        "description": "Nur unter Aufsicht und mit freiem Fahrweg testen. Der Test sendet einen Fahrimpuls und fordert nach 0,4 s Stopp an. Die Bewegung kann länger dauern. Erst nach Richtungs- und Stopptest auf Fahrt umstellen. Bluetooth ist kein Not-Aus. Abfrageintervall 0 deaktiviert die Hintergrundabfrage.",
+        "description": "Nur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Bluetooth ist kein Not-Aus. Intervall 0 deaktiviert die Abfrage.",
         "data": {
           "mode": "Betriebsart",
+          "pulse_stop": "Experimenteller Impuls-Stopp",
           "opened": "Rohwert geöffnet",
           "closed": "Rohwert geschlossen",
           "tolerance": "Toleranz je Endlage (Rohwerte)",
