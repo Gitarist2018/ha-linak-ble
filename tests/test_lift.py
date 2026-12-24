@@ -307,7 +307,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
     async def test_reject_unsafe_pulses(self):
         self.enable_pulse()
         m = self.moving
-        for checks in [(40,), (250,), (m(260), m(250)), (m(250), m(260, -5)),
+        for checks in [(40,) * 11, (250,), (m(260), m(250)), (m(250), m(260, -5)),
                        (m(250), m(250)), (m(2600), m(2630)), (m(800), m(1100)),
                        (m(250), 260), (m(250), TimeoutError()), (m(250), 3000)]:
             with self.subTest(checks=checks):
@@ -334,7 +334,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
             await real_sleep(0.24)
             return self.moving(300)
         self.client.read_gatt_char.side_effect = slow
-        self.assertFalse(await motor.pulse_allowed(
+        self.assertIn("zu langsam", await motor.pulse_block_reason(
             self.client, self.lift.options, 40, 1, asyncio.get_running_loop().time(), lambda: True))
 
     async def test_shutdown_does_not_repeat(self):
@@ -362,3 +362,82 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(HAError, "Zwischenstopp"):
             await self.lift.async_close_cover()
         self.assertEqual(self.writes(), ["4700", "4700"])
+
+    async def test_late_start_at_open_limit(self):
+        self.enable_pulse()
+        self.inputs(40, 40, *([40] * 7), self.moving(148, 1632), self.moving(170, 1632), 198, 198)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "4700"])
+        self.assertEqual(self.lift.stop_result, "stationary_between")
+        self.assertNotIn("last_stop_reason", self.lift._attr_extra_state_attributes)
+
+    async def test_late_start_at_closed_limit(self):
+        self.enable_pulse()
+        self.inputs(2670, 2670, 2670, self.moving(2590, -16), self.moving(2570, -16), 2550, 2550)
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600", "4600"])
+
+    async def test_reason_after_failed_stop_and_reset(self):
+        self.enable_pulse()
+        self.inputs(40, 40, 130, self.moving(148, 1632), self.moving(198, 1632))
+        with self.assertLogs(cover._LOGGER, "WARNING") as logs:
+            with self.assertRaisesRegex(HAError, "Stillstand nicht bestätigt"):
+                await self.lift.async_close_cover()
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertEqual(attrs["last_stop_check"], "pulse_skipped")
+        self.assertIn("130", attrs["last_stop_reason"])
+        self.assertIn(attrs["last_stop_reason"], logs.output[0])
+        self.assertEqual(self.writes(), ["4700", "ff00"])
+        self.inputs(2670, 2670, 2670)
+        await self.lift.async_update()
+        self.assertEqual(self.lift._attr_extra_state_attributes["last_stop_reason"],
+                         attrs["last_stop_reason"])
+        await self.lift.async_close_cover()
+        self.assertNotIn("last_stop_reason", self.lift._attr_extra_state_attributes)
+
+    async def test_manual_stop_no_startup_wait(self):
+        self.enable_pulse("drive")
+        self.inputs(40, 40, 40, 40, 40)
+        async def hook(*args, **kwargs):
+            await self.lift.async_stop_cover()
+        self.client.write_gatt_char.side_effect = hook
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "ff00"])
+        self.assertIn("erster Messung", self.lift.stop_reason)
+
+    async def test_timeout_during_second_sample(self):
+        self.enable_pulse()
+        async def read(*args):
+            if self.client.read_gatt_char.await_count == 1:
+                return self.moving(170)
+            await real_sleep(1)
+            return self.moving(190)
+        self.client.read_gatt_char.side_effect = read
+        reason = await motor.pulse_block_reason(
+            self.client, self.lift.options, 40, 1, asyncio.get_running_loop().time(), lambda: True)
+        self.assertIn("Zeitüberschreitung bei zweiter Messung", reason)
+        self.assertFalse(self.writes())
+
+    async def test_slow_initial_test_response(self):
+        self.enable_pulse()
+        async def read(*args):
+            if self.client.read_gatt_char.await_count == 1:
+                await real_sleep(0.24)
+                return self.moving(160)
+            return self.moving(180)
+        self.client.read_gatt_char.side_effect = read
+        reason = await motor.pulse_block_reason(
+            self.client, self.lift.options, 40, 1, asyncio.get_running_loop().time(),
+            lambda: True, startup=True)
+        self.assertIsNone(reason)
+
+    async def test_abort_during_startup_check(self):
+        self.enable_pulse()
+        self.inputs(40, 40, 40, 40, 40)
+        async def stop(seconds):
+            if seconds == 0.1:
+                await self.lift.async_stop_cover()
+        motor.asyncio.sleep.side_effect = stop
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "ff00"])
+        self.assertIn("abgebrochen", self.lift.stop_reason)

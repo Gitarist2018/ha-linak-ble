@@ -46,6 +46,7 @@ class Lift(CoverEntity):
         self.removing = False
         self.stop_requested = None
         self.stop_result = None
+        self.stop_reason = None
         self._attr_extra_state_attributes = {"mode": self.mode}
 
     async def async_added_to_hass(self):
@@ -74,6 +75,8 @@ class Lift(CoverEntity):
         }
         if self.stop_result:
             self._attr_extra_state_attributes["last_stop_check"] = self.stop_result
+        if self.stop_reason:
+            self._attr_extra_state_attributes["last_stop_reason"] = self.stop_reason
         if self.hass:
             self.async_write_ha_state()
 
@@ -120,8 +123,11 @@ class Lift(CoverEntity):
         if self.mode != "read":
             await self._run("stop")
 
-    def _report_stop(self, result):
+    def _report_stop(self, result, reason=None):
         self.stop_result = result
+        self.stop_reason = reason
+        if reason:
+            _LOGGER.warning("LINAK Stoppimpuls ausgelassen. %s", reason)
 
     async def _run(self, action):
         runtime = self.entry.runtime_data
@@ -136,7 +142,7 @@ class Lift(CoverEntity):
         self.abort.clear()
         self.stop_requested = None
         if driving:
-            self.stop_result = None
+            self._report_stop(None)
         deadline = monotonic() + 8
         try:
             async with connection(self.hass, self.entry.data,

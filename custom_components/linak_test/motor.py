@@ -103,42 +103,77 @@ async def pause(abort, seconds):
         pass
 
 
-async def pulse_allowed(client, options, last, sign, requested, enabled):
-    """Bound the decision time. BLE delivery itself has no hard deadline."""
+async def pulse_block_reason(client, options, last, sign, requested, enabled, *, startup=False):
+    """Return None only after two fresh matching samples on the same connection."""
     clock = asyncio.get_running_loop().time
-    deadline = requested + 0.65
+    window = 1.3 if startup else 0.65
+    deadline = requested + window
+    stage = "erster Messung"
     if clock() >= deadline:
-        return False
+        return "Stoppanforderung bereits abgelaufen"
     try:
         async with asyncio.timeout_at(deadline):
-            before = clock()
-            first, v1 = await sample(client, options)
-            middle = clock()
-            if middle - before > 0.2 or (first - last) * sign < 0:
-                return False
-            if endpoint(first, options) != "between" or v1 * sign <= 0:
-                return False
+            # Only the automatic direction test can wait for initial motion.
+            while True:
+                if not enabled():
+                    return "Prüfung abgebrochen"
+                before = clock()
+                first, v1 = await sample(client, options)
+                middle = clock()
+                duration = middle - before
+                if duration > (0.35 if startup else 0.2):
+                    return f"Erste Antwort zu langsam ({duration * 1000:.0f} ms)"
+                if (first - last) * sign < 0 or v1 * sign < 0:
+                    return f"Gegenrichtung bei erster Messung ({first}, Bewegung {v1})"
+                state = endpoint(first, options)
+                if state == "between" and v1 * sign > 0:
+                    break
+                origin = min if sign > 0 else max
+                start_limit = origin(options.get("opened", 40), options.get("closed", 2670))
+                if (startup and not v1 and first == last and state == endpoint(start_limit, options)
+                        and middle + 0.3 < deadline):
+                    stage = "Stillstand an der Startposition"
+                    await asyncio.sleep(0.10)
+                    continue
+                return f"Keine eindeutige Fahrt bei erster Messung ({first}, Bewegung {v1}, {state})"
+            stage = "zweiter Messung"
             await asyncio.sleep(0.10)
             before_second = clock()
             second, v2 = await sample(client, options)
             now = clock()
-            if now >= deadline or now - before_second > 0.2 or v2 * sign <= 0:
-                return False
+            if now >= deadline:
+                return "Zeitfenster bei zweiter Messung abgelaufen"
+            if now - before_second > 0.2:
+                return f"Zweite Antwort zu langsam ({(now - before_second) * 1000:.0f} ms)"
+            if v2 * sign <= 0:
+                return f"Bewegungswert passt nicht zur Richtung ({v1} → {v2})"
             delta = (second - first) * sign
-            if delta <= 0 or endpoint(second, options) != "between":
-                return False
+            if delta <= 0:
+                return f"Kein Fortschritt in Fahrtrichtung ({first} → {second})"
+            if endpoint(second, options) != "between":
+                return f"Endlage erreicht ({second})"
             low, high = sorted((options.get("opened", 40), options.get("closed", 2670)))
             remaining = (high - second if sign > 0 else second - low) - options.get("tolerance", 5)
-            # Conservative estimate from the observed travel, independent of speed units.
             gap = before_second - middle
-            return (gap >= 0.09 and remaining > 0.15 * (high - low)
-                    and remaining * gap > 1.5 * delta and enabled())
-    except Exception:
-        return False
+            if not 0.09 <= gap <= 0.2:
+                return f"Ungeeigneter Messabstand ({gap * 1000:.0f} ms)"
+            if remaining <= 0.15 * (high - low):
+                return f"Zu nah an der Endlage (Restweg {remaining} Rohwerteinheiten)"
+            if remaining * gap <= 1.5 * delta:
+                return f"Zu wenig geschätzte Restzeit ({remaining * gap / delta:.2f} s)"
+            if not enabled():
+                return "Prüfung abgebrochen"
+            return None
+    except TimeoutError:
+        return f"Zeitüberschreitung bei {stage} ({(clock() - requested) * 1000:.0f} ms)"
+    except LiftError as exc:
+        return f"Ungültige Positionsdaten ({exc})"
+    except Exception as exc:
+        return f"Lesefehler bei {stage} ({type(exc).__name__})"
 
 
 async def move(client, options, opening, abort, update, expires, *,
-               stop_time=lambda: None, enabled=lambda: True, report=lambda result: None):
+               stop_time=lambda: None, enabled=lambda: True, report=lambda result, reason=None: None):
     """Run only once. Stop on interruption, wrong direction or uncertain feedback."""
     mode = options.get("mode", "read")
     if mode not in ("test", "drive"):
@@ -193,11 +228,16 @@ async def move(client, options, opening, abort, update, expires, *,
                         raise LiftError("Keine weitere Bewegung gemessen. Keine Befehlswiederholung.")
             # Only a successful start and a deliberate stop may authorize a pulse.
             requested = stop_time()
-            if mode == "test" and not abort.is_set():
+            startup = mode == "test" and not abort.is_set()
+            if startup:
                 requested = asyncio.get_running_loop().time()
             if (not settled and options.get("pulse_stop", False)
                     and requested is not None and enabled()):
-                if await pulse_allowed(client, options, last, sign, requested, enabled):
+                reason = await pulse_block_reason(
+                    client, options, last, sign, requested,
+                    lambda: enabled() and not (startup and abort.is_set()), startup=startup,
+                )
+                if reason is None:
                     stop_attempted = True
                     report("pulse_unconfirmed")
                     try:
@@ -206,7 +246,7 @@ async def move(client, options, opening, abort, update, expires, *,
                         raise LiftError("Stoppimpuls unbestätigt. Lift vor Ort prüfen.") from exc
                     pulse_sent = True
                 else:
-                    report("pulse_skipped")
+                    report("pulse_skipped", reason)
     finally:
         if not settled and not stop_attempted:
             try:

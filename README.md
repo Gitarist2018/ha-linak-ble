@@ -1,13 +1,24 @@
-# LINAK BLE TV-Lift · 1.3.2
+# LINAK BLE TV-Lift · 1.3.3
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.3.3
+
+Bei `pulse_skipped` nennt das Attribut `last_stop_reason` den Grund. Die Integration schreibt ihn auch als Warnung ins Home-Assistant-Protokoll. Die Attribute bleiben bei einem Lesefehler verfügbar und werden mit der nächsten Fahrt oder beim Neuladen zurückgesetzt. Frühere Versuche lassen sich damit nicht nachträglich auswerten.
+
+```jinja
+{{ state_attr('cover.maennertraum', 'last_stop_check') }}
+{{ state_attr('cover.maennertraum', 'last_stop_reason') }}
+```
+
+Der automatische Richtungstest prüft bis zu 1,3 s ab der Stoppanforderung. Nur bei unveränderter Startendlage mit Bewegungswert null darf er erneut lesen, bis Bewegung erkennbar ist. Eine erste Antwort darf dabei bis zu 350 ms dauern. Bei manuellem Stopp bleiben die bisherigen Grenzen von 650 ms insgesamt und 200 ms je Antwort bestehen. Die zweite Antwort muss in beiden Fällen innerhalb von 200 ms vorliegen. Diese experimentellen Fristen begrenzen die Entscheidung, nicht die tatsächliche Fahrzeit. Ein vollständiger Hub bleibt möglich.
 
 ## Experimenteller Impuls-Stopp ab 1.3.2
 
 Die Option „Experimenteller Impuls-Stopp“ ist standardmäßig aus. Endlagen, Betriebsart und Kopplung bleiben erhalten. Nur mit freiem Fahrweg, unter Aufsicht und mit unabhängiger lokaler Stoppmöglichkeit testen. Ein erneuter Richtungsimpuls kann eine Bewegung auslösen. Das Verhalten der Originaltasten ist für Bluetooth bislang unbestätigt.
 
 - Im Richtungstest beginnt die Prüfung etwa 0,4 s nach der Bestätigung des Startbefehls. Bei überwachter Fahrt löst die Stopptaste die Prüfung aus. Die Verbindung muss noch zur selben Fahrt gehören. Für Fahrten per Fernbedienung oder Relais wird keine Richtung geraten.
-- Zwei neue Messungen im Abstand von mindestens 90 ms müssen Bewegung in der befohlenen Richtung zeigen. Beide müssen zwischen den Endlagen liegen. Pro Antwort sind höchstens 200 ms vorgesehen, für die Entscheidung insgesamt 650 ms. Der Restweg muss über 15 % des Hubs und über dem geschätzten Weg für 1,5 s liegen. Das sind experimentelle Filter. Übertragung, mechanische Verzögerung und zwischenzeitliche Bedienung können das Ergebnis verändern.
+- Zwei neue Messungen im Abstand von mindestens 90 ms müssen Bewegung in der befohlenen Richtung zeigen. Beide müssen zwischen den Endlagen liegen. Der Restweg muss über 15 % des Hubs und über dem geschätzten Weg für 1,5 s liegen. Das sind experimentelle Filter. Übertragung, mechanische Verzögerung und zwischenzeitliche Bedienung können das Ergebnis verändern.
 - Nur wenn alle Prüfungen erfüllt sind, wird einmal der gleiche Richtungsimpuls gesendet. Andernfalls bleibt es beim bisherigen Stoppversuch mit `ff00`, der bei diesem Lift wirkungslos sein kann. Kein automatischer weiterer Richtungsimpuls bei Fehlern. Die Prüfungen garantieren keinen Halt.
 - Das Cover-Attribut `last_stop_check` meldet `pulse_skipped` bei ausgelassenem Impuls, `pulse_unconfirmed` bei einem Versuch ohne bestätigten Zwischenhalt und `stationary_between` bei zwei gleichen Zwischenpositionen mit Bewegungswert null. Auch dann bleibt die Ursache des Stillstands offen. Beim nächsten Fahrvorgang wird das Attribut zurückgesetzt.
 
@@ -73,4 +84,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.2 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.3 aus.
