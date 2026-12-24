@@ -1,18 +1,29 @@
 # LINAK BLE Verbindungstest
 
-Lokaler, manueller Verbindungstest für BLE2LIN mit Home Assistant und einem Bluetooth-Adapter oder ESPHome-Proxy. Experimentell. Keine Fahrbefehle, keine Schreibzugriffe auf GATT-Merkmale und kein automatisches Pairing. Die Integration steuert keinen Lift. Während des Tests kann die Verbindung des Empfängers kurz belegt sein. Nur bei stillstehendem Lift testen.
+Version 1.1.0 für Home Assistant. Prüft den Bluetooth-Zugang zu einem BLE2LIN über einen ausgewählten Adapter oder ESPHome-Proxy. Experimentelle Diagnose ohne Fahrbefehle, aktive Kopplungsanforderung, GATT-Schreibzugriff oder Abonnement von Messwerten. Während des Versuchs kann eine Bluetooth-Verbindung belegt sein.
 
-## Installation
+## Installation und Update
 
-In HACS unter „Benutzerdefinierte Repositories“ die GitHub-URL dieses Projekts mit Typ „Integration“ hinzufügen. „LINAK BLE Verbindungstest“ herunterladen und Home Assistant neu starten. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
+In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK BLE Verbindungstest“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
 
-## Test
+Bei einem Update von 1.0.0 bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen. Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
 
-1. In Home Assistant unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen.
-2. Empfänger und Adapter anhand von Name und Adresse auswählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen. Die Auswahl verwendet die von Home Assistant erkannten Bluetooth-Geräte.
-3. Unter Entwicklerwerkzeuge → Zustände die Entität „LINAK Verbindung testen“ suchen und im Entitätsdialog drücken. Alternativ unter Entwicklerwerkzeuge → Aktionen die Aktion button.press mit dieser Entität ausführen.
-4. Die Home-Assistant-Benachrichtigungen öffnen. Nach etwa 45 Sekunden sollte das Ergebnis vorliegen. Der Test startet nur auf Tastendruck. Er wartet bis zu 10 Sekunden auf einen Eintrag des gewählten Adapters und versucht dann einmal, die Verbindung aufzubauen. Anschließend fordert er die Trennung an.
+## Automatischer Versuch
 
-Die Meldung enthält den zuletzt bekannten RSSI und die vom Bluetooth-Client gemeldeten GATT-Dienste und Eigenschaften oder einen Fehler. Ein Cache kann beteiligt sein. Ein Timeout allein beweist keine Inkompatibilität. Vor dem öffentlichen Teilen von Meldungen Geräteadressen entfernen.
+1. Etwaige parallele Verbindungsversuche anderer Integrationen oder Apps beenden. Den ESPHome-Proxy online lassen. Der separate ESPHome-Funktest ist nicht erforderlich.
+2. Unter Einstellungen → Geräte & Dienste → Entitäten nach „LINAK“ suchen. „LINAK auf Service warten“ einmal drücken. Alternativ unter Entwicklerwerkzeuge → Aktionen die Aktion button.press mit dieser Entität ausführen.
+3. In den Home-Assistant-Benachrichtigungen den Wartezustand prüfen. Das normale Kopplungsfenster des eigenen Geräts nach Herstelleranleitung aktivieren. Den Lift während des Verbindungsversuchs möglichst in Ruhe lassen. Keine Tastenfolgen oder gegenläufigen Fahrbefehle erforderlich.
+4. Sobald der gewählte Adapter die Service-UUID `99fa0001-338a-1024-8a49-009c0215f78a` neu meldet, startet genau ein Verbindungsversuch der Integration. Der Bluetooth-Stack kann intern erneut ansetzen. Die aktualisierte Benachrichtigung enthält das Ergebnis. Nach spätestens fünf Minuten ohne Treffer endet die Beobachtung. Für den Verbindungsversuch und die Trennung kommen bis zu 31 Sekunden hinzu.
+5. „LINAK Test abbrechen“ beendet den laufenden Test und fordert bei einem laufenden Verbindungsversuch die Trennung an. Diese Taste stoppt keinen Motor. „LINAK Verbindung testen“ bleibt für einen sofortigen Versuch verfügbar. Während ein Test läuft, werden weitere Startbefehle ignoriert.
 
-Zum Wechsel des Adapters den Integrationseintrag entfernen und neu anlegen. Zum Deinstallieren anschließend die Integration in HACS entfernen oder den manuell kopierten Ordner löschen und Home Assistant neu starten.
+## Auswertung
+
+Die Integration prüft während der Wartezeit alle 250 ms die lokal in Home Assistant verfügbaren Daten für die gewählte Adresse und den gewählten Adapter. Sie fordert keine zusätzlichen Verbindungen zum Suchen an. Home Assistant kann Werbedaten zusammenfassen. Ist die UUID beim Start bereits sichtbar, muss sie zuerst in einem verfügbaren Geräteeintrag fehlen und anschließend wieder erscheinen. Ein vorübergehend fehlender Adapter zählt nicht als Verschwinden der UUID. Kurze Fenster können unbemerkt bleiben.
+
+Ein Treffer belegt die Ankündigung eines Dienstes. Ob sich das Gerät verbinden oder steuern lässt, ist eine eigene Frage. Bei Erfolg enthält die Benachrichtigung die vom Bluetooth-Client gemeldeten GATT-Dienste, Merkmale und Zugriffsarten. Ein Cache kann beteiligt sein. Die Integration liest keine Positionswerte aus. Bei Fehlern werden Fehlertyp, verfügbare Meldung und Dauer angezeigt. Vor öffentlicher Weitergabe Geräteadressen entfernen.
+
+Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder nächsten Test erhalten. Zum Wechsel des Adapters den Integrationseintrag entfernen und neu anlegen. Zum Deinstallieren anschließend in HACS entfernen oder den manuell kopierten Ordner löschen und Home Assistant neu starten.
+
+## Entwicklung
+
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.1.0 aus.

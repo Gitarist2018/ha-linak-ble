@@ -1,36 +1,70 @@
+"""Manual, armed and cancel buttons sharing one task per config entry."""
 import asyncio
 import logging
+
 from homeassistant.components import persistent_notification
 from homeassistant.components.button import ButtonEntity
+
 from .probe import probe
 
 _LOGGER = logging.getLogger(__name__)
 
+
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([LinakButton(entry)])
+    session = Session(hass, entry)
+    async_add_entities([
+        LinakButton(session, "test", "LINAK Verbindung testen", "mdi:bluetooth-connect"),
+        LinakButton(session, "wait", "LINAK auf Service warten", "mdi:bluetooth-searching"),
+        LinakButton(session, "cancel", "LINAK Test abbrechen", "mdi:stop-circle-outline"),
+    ])
+
+
+class Session:
+    def __init__(self, hass, entry):
+        self.hass = hass
+        self.entry = entry
+        self.task = None
+
+    def notify(self, message):
+        persistent_notification.async_create(
+            self.hass, message, title="LINAK · BLE2LIN",
+            notification_id=self.entry.entry_id + "_test"
+        )
+
+    async def press(self, action):
+        running = self.task is not None and not self.task.done()
+        if action == "cancel":
+            if running:
+                self.task.cancel()
+                await asyncio.gather(self.task, return_exceptions=True)
+                self.notify("Test abgebrochen.")
+            return
+        if running:
+            return
+        self.task = self.entry.async_create_background_task(
+            self.hass, self.run(action == "wait"), "linak_test_probe"
+        )
+
+    async def run(self, automatic):
+        self.notify("Diagnose startet …")
+        try:
+            data = self.entry.data
+            result = await probe(self.hass, data["address"], data["source"],
+                                 automatic=automatic, notify=self.notify)
+        except Exception as exc:
+            _LOGGER.exception("LINAK Diagnosefehler")
+            result = f"Diagnosefehler {type(exc).__name__}: {exc}"
+        self.notify(result)
+        _LOGGER.info("%s", result)
+
 
 class LinakButton(ButtonEntity):
-    _attr_name = "LINAK Verbindung testen"
-    _attr_icon = "mdi:bluetooth-connect"
-
-    def __init__(self, entry):
-        self._entry = entry
-        self._attr_unique_id = entry.entry_id + "_test"
-        self._lock = asyncio.Lock()
-
-    def _notify(self, msg):
-        persistent_notification.async_create(self.hass, msg, title="LINAK · BLE2LIN",
-                                             notification_id=self._attr_unique_id)
+    def __init__(self, session, action, name, icon):
+        self._session = session
+        self._action = action
+        self._attr_name = name
+        self._attr_icon = icon
+        self._attr_unique_id = session.entry.entry_id + "_" + action
 
     async def async_press(self):
-        if self._lock.locked():
-            return
-        async with self._lock:
-            self._notify("Verbindungstest über den ausgewählten Adapter läuft …")
-            try:
-                result = await probe(self.hass, self._entry.data["address"], self._entry.data["source"])
-            except Exception as exc:
-                _LOGGER.exception("LINAK Diagnosefehler")
-                result = f"Diagnosefehler {type(exc).__name__}: {exc}"
-            self._notify(result)
-            _LOGGER.info("%s", result)
+        await self._session.press(self._action)
