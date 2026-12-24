@@ -57,7 +57,10 @@ async def send(client, command):
 @asynccontextmanager
 async def connection(hass, data, *, retries, abort, connect_deadline=None):
     """Retry only the handshake. Never replay a command after a write."""
+    clock = asyncio.get_running_loop().time
     for attempt in range(retries + 1):
+        if connect_deadline is not None and clock() >= connect_deadline:
+            raise TimeoutError
         if abort.is_set():
             raise LiftError("Auftrag abgebrochen.")
         device = selected_device(hass, data["address"], data["source"])
@@ -79,11 +82,17 @@ async def connection(hass, data, *, retries, abort, connect_deadline=None):
                         BleakClient, target_device, target_device.address,
                         max_attempts=1, use_services_cache=False,
                     )
+                    if clock() >= until:
+                        raise TimeoutError
                     if not any(s.uuid.lower() == SERVICE for s in client.services):
                         raise LiftError("LINAK-Dienst fehlt.")
                     if await client.pair() is False:
                         raise LiftError("Authentifizierung abgelehnt.")
+                    if clock() >= until:
+                        raise TimeoutError
             except Exception:
+                if connect_deadline is not None and clock() >= connect_deadline:
+                    raise TimeoutError
                 if attempt == retries:
                     raise
             else:
@@ -93,6 +102,8 @@ async def connection(hass, data, *, retries, abort, connect_deadline=None):
             if client is not None:
                 async with asyncio.timeout(5):
                     await client.disconnect()
+        if connect_deadline is not None and clock() + 1.0 >= connect_deadline:
+            raise TimeoutError
         try:
             await asyncio.wait_for(abort.wait(), 1.0)
         except TimeoutError:
@@ -186,11 +197,17 @@ async def move(client, options, opening, abort, update, expires, *,
     mode = options.get("mode", "read")
     if mode not in ("test", "drive"):
         raise LiftError("Fahrbefehle sind deaktiviert.")
-    start, speed = await sample(client, options)
-    await pause(abort, 0.25)
+    clock = asyncio.get_running_loop().time
     if abort.is_set():
         return
-    value, speed2 = await sample(client, options)
+    if clock() >= expires:
+        raise LiftError("Verbindungsaufbau zu lang. Kein Fahrbefehl gesendet.")
+    async with asyncio.timeout_at(expires):
+        start, speed = await sample(client, options)
+        await pause(abort, 0.25)
+        if abort.is_set():
+            return
+        value, speed2 = await sample(client, options)
     if speed or speed2 or value != start:
         raise LiftError("Kein stabiler Stillstand. Auftrag verworfen.")
     update(value, None)
@@ -202,7 +219,7 @@ async def move(client, options, opening, abort, update, expires, *,
         sign = -sign
     if abort.is_set():
         return
-    if monotonic() >= expires:
+    if clock() >= expires:
         raise LiftError("Verbindungsaufbau zu lang. Kein Fahrbefehl gesendet.")
     last = value
     settled = False
@@ -210,9 +227,13 @@ async def move(client, options, opening, abort, update, expires, *,
     stop_attempted = False
     command = INCREASE if sign > 0 else DECREASE
     changed = monotonic()
+    phase("sending")
+    if abort.is_set() or not enabled():
+        return
+    if clock() >= expires:
+        raise LiftError("Startfrist abgelaufen. Kein Fahrbefehl gesendet.")
     try:
         async with asyncio.timeout(35):
-            phase("sending")
             await send(client, command)
             phase("monitoring")
             if mode == "test":

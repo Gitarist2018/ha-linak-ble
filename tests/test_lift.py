@@ -608,3 +608,52 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
             self.client, self.lift.options, 2670, -1, asyncio.get_running_loop().time(), lambda: True)
         self.assertIn("Zeit", reason)
         self.assertFalse(self.writes())
+
+    async def test_drive_timeout_blocks_retry_and_releases(self):
+        async def hold():
+            await real_sleep(0.5)
+        self.client.connect.side_effect = hold
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.05):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_close_cover()
+        self.client.connect.assert_awaited_once()
+        self.assertFalse(self.writes())
+        self.assertFalse(self.runtime.busy)
+        self.assertEqual(self.lift.phase, "idle")
+        self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+
+    async def test_late_drive_pair_never_writes(self):
+        async def late_pair():
+            try:
+                await real_sleep(0.5)
+            except asyncio.CancelledError:
+                return True
+        self.client.pair.side_effect = late_pair
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.05):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_open_cover()
+        self.client.disconnect.assert_awaited_once()
+        self.client.read_gatt_char.assert_not_awaited()
+        self.assertFalse(self.writes())
+
+    async def test_preflight_reads_share_deadline(self):
+        async def read(*args):
+            await real_sleep(0.08)
+            return self.moving(40, 0)
+        self.client.read_gatt_char.side_effect = read
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.12):
+            with self.assertRaisesRegex(HAError, "Kein Fahrbefehl"):
+                await self.lift.async_close_cover()
+        self.assertEqual(self.client.read_gatt_char.await_count, 2)
+        self.assertFalse(self.writes())
+        self.client.disconnect.assert_awaited_once()
+
+    async def test_start_deadline_does_not_cut_off_monitoring(self):
+        async def write(*args, **kwargs):
+            await real_sleep(0.15)
+        self.client.write_gatt_char.side_effect = write
+        self.inputs(2670, 2670, 2000, 40, 40, 40, 40)
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.1):
+            await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600"])
+        self.assertEqual(self.lift._attr_current_cover_position, 100)

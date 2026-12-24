@@ -1,6 +1,12 @@
-# LINAK BLE TV-Lift · 1.3.6
+# LINAK BLE TV-Lift · 1.3.7
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.3.7
+
+Für den Start einer Fahrt gibt es ein gemeinsames Zeitfenster von vier Sekunden ab Eingang in der Integration. Es umfasst Verbindungsaufbau, eventuellen zweiten Versuch, Authentifizierung und beide Positionsmessungen. Nach Ablauf beginnt die Integration keinen neuen Fahrimpuls. Das Beenden laufender Bluetooth-Aufrufe und die Freigabe des Adapters können länger dauern. Eine bereits gestartete Übertragung oder die mechanische Reaktion kann sich verzögern. Keine automatische Wiederholung eines Fahrimpulses.
+
+Bei einem Timeout vor dem Senden meldet die Integration den Abbruch im Protokoll. Bei langsamer Verbindung können daher mehr Startversuche ausfallen. Die Zeitgrenzen für den manuellen Stopp bleiben unverändert. Eine erfolgreiche Verbindung garantiert keinen zuverlässigen Stopp. Bei unzuverlässigem Stopp in „Nur lesen“ bleiben.
 
 ## Änderungen in 1.3.6
 
@@ -66,7 +72,7 @@ Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste 
 
 - Der Richtungsbefehl beruht auf dem [IDÅSEN-Protokoll](https://github.com/newAM/idasen). Beim beobachteten Lift genügte ein Impuls zum vollständigen Schließen. Ein einzelner Bluetooth-Befehl kann auch nur eine kurze Bewegung auslösen. Der optionale Impuls-Stopp ist die einzige vorgesehene Wiederholung.
 - Die Integration liest 99fa0021, prüft vor der Fahrt zwei Messungen auf Stillstand und sendet über 99fa0002. Eine sinkende Position bedeutet bei den voreingestellten Werten Öffnen. Keine prozentuale Zielvorgabe. Beim Erreichen des Zielbereichs wartet die Überwachung auf Stillstand. Ein Stopp wird bei Bedienung der Stopptaste, fehlendem Fortschritt für 2,5 s, falscher Richtung, Lesefehler oder Zeitlimit von 35 s angefordert. Keine Sicherheitsabschaltung. Bei Verbindungsverlust kann der Lift weiterfahren.
-- Die Integration startet bis zu drei Verbindungsversuche beim Lesen und zwei vor einer Fahrt. Der Bluetooth-Client kann bei vorübergehenden Funkfehlern intern erneut ansetzen. Nach acht Sekunden ab Aufruf verfällt ein noch nicht gesendeter Fahrbefehl. Diagnosen und Fahrten teilen sich den Adapterzugriff. Konkurrierende Befehle werden nicht aufgereiht. Die Stopptaste fordert bei einer laufenden Coverfahrt einen Halt an. Die Taste „LINAK Test abbrechen“ beendet nur die Diagnose.
+- Die Integration startet bis zu drei Verbindungsversuche beim Lesen und zwei vor einer Fahrt. Der Bluetooth-Client kann bei vorübergehenden Funkfehlern intern erneut ansetzen. Nach vier Sekunden ab Aufruf verfällt ein noch nicht gesendeter Fahrbefehl. Diagnosen und Fahrten teilen sich den Adapterzugriff. Konkurrierende Befehle werden nicht aufgereiht. Die Stopptaste fordert bei einer laufenden Coverfahrt einen Halt an. Die Taste „LINAK Test abbrechen“ beendet nur die Diagnose.
 - Die Verbindung wird nach jeder Aktion freigegeben. Der Aufruf von `pair()` fordert bei ESPHome mit Bluedroid die Verschlüsselung der Verbindung an und kann eine Kopplung anstoßen. Es werden keine Schlüssel gelöscht.
 - Externe Bedienung wird erst bei der nächsten Messung sichtbar. Für automatische Aktualisierung ein Intervall von 60 bis 3600 Sekunden einstellen. Standard 0 ist aus. Abfragen belegen Bluetooth kurzzeitig. Nach einem Neustart oder einer Optionsänderung bleibt der Zustand bis zur nächsten Messung unbekannt. Die Attribute `raw_position`, `measured_at` und `limit` zeigen den letzten Messwert, die Zeit und die Endlage. Bei bestätigtem Zwischenstand ist `limit` gleich `between` und der Cover-Zustand `open`. Nach einem Messfehler werden alte Positionswerte verworfen.
 
@@ -102,4 +108,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.6 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.7 aus.

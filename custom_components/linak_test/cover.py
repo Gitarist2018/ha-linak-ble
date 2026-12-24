@@ -2,7 +2,6 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
-from time import monotonic
 
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.exceptions import HomeAssistantError
@@ -12,6 +11,7 @@ from .motor import LiftError, STOP, confirm_stillness, connection, endpoint, mov
 
 PARALLEL_UPDATES = 0
 STANDALONE_CONNECT_SECONDS = 2.0
+DRIVE_START_SECONDS = 4.0
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -186,14 +186,15 @@ class Lift(CoverEntity):
         self.stop_requested = None
         if driving:
             self._report_stop(None)
-        deadline = monotonic() + 8
+        deadline = asyncio.get_running_loop().time() + DRIVE_START_SECONDS
         stop_deadline = (asyncio.get_running_loop().time() + STANDALONE_CONNECT_SECONDS
                          if action == "stop" else None)
         try:
             self.set_phase("connecting")
             async with connection(self.hass, self.entry.data,
                                   retries=2 if action == "read" else int(driving),
-                                  abort=self.abort, connect_deadline=stop_deadline) as client:
+                                  abort=self.abort,
+                                  connect_deadline=deadline if driving else stop_deadline) as client:
                 if driving:
                     self.set_phase("checking_position")
                     await move(client, self.options, action == "open",
@@ -216,6 +217,13 @@ class Lift(CoverEntity):
             self._record(None)
             raise
         except Exception as exc:
+            if (driving and self.phase in ("connecting", "checking_position")
+                    and isinstance(exc, TimeoutError)):
+                self._event(f"{self.phase} timeout before send")
+                self._record(None)
+                raise HomeAssistantError(
+                    "LINAK: Zeitüberschreitung vor Fahrtbeginn. Kein Fahrbefehl gesendet."
+                ) from exc
             if action == "stop" and self.phase == "connecting" and isinstance(exc, TimeoutError):
                 self._event("standalone stop expired before send")
                 self._record(None)
