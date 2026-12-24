@@ -1,0 +1,151 @@
+"""HA cover backed by a measured position and one selected ESPHome proxy."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+import logging
+from time import monotonic
+
+from homeassistant.components.cover import CoverEntity, CoverEntityFeature
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_time_interval
+
+from .motor import LiftError, STOP, connection, endpoint, move, sample, send
+
+PARALLEL_UPDATES = 0
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    lift = Lift(entry)
+    entry.runtime_data.lift = lift
+    async_add_entities([lift])
+
+
+class Lift(CoverEntity):
+    _attr_name = "Männertraum"
+    _attr_should_poll = False
+    _attr_is_closed = None
+    _attr_is_opening = False
+    _attr_is_closing = False
+    _attr_icon = "mdi:television"
+
+    def __init__(self, entry):
+        self.entry = entry
+        self.entity_id = "cover.maennertraum"
+        self._attr_unique_id = entry.entry_id + "_lift"
+        self.options = entry.options
+        self.mode = self.options.get("mode", "read")
+        self._attr_supported_features = CoverEntityFeature(0)
+        if self.mode in ("test", "drive"):
+            self._attr_supported_features = (
+                CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+            )
+        self.abort = asyncio.Event()
+        self.idle = asyncio.Event()
+        self.idle.set()
+        self.operation = None
+        self.removing = False
+        self._attr_extra_state_attributes = {"mode": self.mode}
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        period = self.options.get("interval", 0)
+        if period:
+            self.async_on_remove(async_track_time_interval(
+                self.hass, self._refresh, timedelta(seconds=period)
+            ))
+
+    async def shutdown(self):
+        self.removing = True
+        self.abort.set()
+        await self.idle.wait()
+
+    def _record(self, value, direction=None):
+        state = endpoint(value, self.options) if value is not None else "unknown"
+        self._attr_is_closed = {"open": False, "closed": True}.get(state)
+        self._attr_is_opening = direction == "open"
+        self._attr_is_closing = direction == "closed"
+        self._attr_extra_state_attributes = {
+            "raw_position": value, "limit": state, "mode": self.mode,
+            "measured_at": datetime.now(timezone.utc).isoformat() if value is not None else None,
+        }
+        if self.hass:
+            self.async_write_ha_state()
+
+    async def diagnostic_read(self):
+        # The diagnostic session already owns the adapter lock.
+        if self.removing:
+            raise LiftError("Integration wird entladen.")
+        try:
+            async with connection(self.hass, self.entry.data, retries=2,
+                                  abort=asyncio.Event()) as client:
+                value, speed = await sample(client, self.options)
+                self._record(None if speed else value)
+                return (f"Position authentifiziert gelesen. Rohwert {value}, "
+                        f"Bewegungswert {speed}, Endlage {self._attr_extra_state_attributes['limit']}.")
+        except Exception:
+            self._record(None)
+            raise
+
+    async def _refresh(self, now):
+        await self.async_update()
+        if not self.removing:
+            self.async_write_ha_state()
+
+    async def async_update(self):
+        if self.removing or self.entry.runtime_data.busy:
+            return
+        try:
+            await self._run("read")
+        except HomeAssistantError as exc:
+            _LOGGER.debug("LINAK: %s", exc)
+
+    async def async_open_cover(self, **kwargs):
+        await self._run("open")
+
+    async def async_close_cover(self, **kwargs):
+        await self._run("closed")
+
+    async def async_stop_cover(self, **kwargs):
+        if self.operation in ("open", "closed"):
+            self.abort.set()
+            return
+        if self.mode != "read":
+            await self._run("stop")
+
+    async def _run(self, action):
+        runtime = self.entry.runtime_data
+        driving = action in ("open", "closed")
+        if self.removing or runtime.busy:
+            raise HomeAssistantError("LINAK belegt. Auftrag nicht vorgemerkt.")
+        if driving and self.mode == "read":
+            raise HomeAssistantError("Nur Lesen ist aktiv.")
+        runtime.busy = True
+        self.operation = action
+        self.idle.clear()
+        self.abort.clear()
+        deadline = monotonic() + 8
+        try:
+            async with connection(self.hass, self.entry.data,
+                                  retries=2 if action == "read" else int(driving),
+                                  abort=self.abort) as client:
+                if driving:
+                    await move(client, self.options, action == "open",
+                               self.abort, self._record, deadline)
+                else:
+                    if action == "stop":
+                        await send(client, STOP)
+                        await asyncio.sleep(0.5)
+                    value, speed = await sample(client, self.options)
+                    if speed and action == "stop":
+                        raise LiftError("Stillstand nicht bestätigt. Lift vor Ort prüfen.")
+                    self._record(None if speed else value)
+        except asyncio.CancelledError:
+            self._record(None)
+            raise
+        except Exception as exc:
+            self._record(None)
+            raise HomeAssistantError(f"LINAK: {exc or type(exc).__name__}") from exc
+        finally:
+            runtime.busy = False
+            self.operation = None
+            self.idle.set()

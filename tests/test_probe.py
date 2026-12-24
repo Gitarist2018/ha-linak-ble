@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 bt = NS()
 notify = Mock()
 modules = {"bleak": NS(BleakClient=Mock()),
+           "homeassistant.helpers.entity": NS(EntityCategory=NS(DIAGNOSTIC="diagnostic")),
            "homeassistant.components": NS(bluetooth=bt, persistent_notification=notify),
            "homeassistant.components.button": NS(ButtonEntity=object)}
 with patch.dict(sys.modules, modules):
@@ -70,7 +71,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.client.disconnect.assert_awaited_once()
 
     async def test_cancel_and_duplicate(self):
-        entry = NS(entry_id="fake", data={"address":"receiver", "source":"chosen"},
+        entry = NS(runtime_data=NS(busy=False), entry_id="fake", data={"address":"receiver", "source":"chosen"},
                    async_create_background_task=lambda hass, coro, name: asyncio.create_task(coro))
         session = button.Session(None, entry)
         self.scan.return_value = [sighting()]

@@ -3,6 +3,7 @@ import asyncio
 import logging
 
 from homeassistant.components import persistent_notification
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.components.button import ButtonEntity
 
 from .pairing import pair_and_check
@@ -42,20 +43,31 @@ class Session:
                 await asyncio.gather(self.task, return_exceptions=True)
                 self.notify("Test abgebrochen.")
             return
-        if running:
+        runtime = self.entry.runtime_data
+        if running or runtime.busy:
             return
+        runtime.busy = True
         self.task = self.entry.async_create_background_task(
             self.hass, self.run(action), "linak_test_probe"
         )
+
+        self.task.add_done_callback(self._release)
+
+    def _release(self, task):
+        if self.task is task:
+            self.entry.runtime_data.busy = False
 
     async def run(self, action):
         self.notify("Diagnose startet …")
         try:
             data = self.entry.data
-            if action in ("pair", "position"):
+            if action == "position" and self.entry.runtime_data.lift is not None:
+                lift = self.entry.runtime_data.lift
+                result = await lift.diagnostic_read()
+            elif action == "pair":
                 result = await pair_and_check(
                     self.hass, data["address"], data["source"], self.notify,
-                    position_only=action == "position",
+
                 )
             else:
                 result = await probe(self.hass, data["address"], data["source"],
@@ -68,6 +80,8 @@ class Session:
 
 
 class LinakButton(ButtonEntity):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
     def __init__(self, session, action, name, icon):
         self._session = session
         self._action = action

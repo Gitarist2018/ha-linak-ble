@@ -4,12 +4,18 @@ try:
 except ImportError:
     import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.components import bluetooth
 from homeassistant.helpers import selector
 from . import DOMAIN
 
 class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return LiftOptions()
 
     async def async_step_user(self, user_input=None):
         choices = {}
@@ -42,3 +48,28 @@ class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 })
             }),
         )
+
+
+class LiftOptions(config_entries.OptionsFlowWithReload):
+    async def async_step_init(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if 0 < user_input["interval"] < 60:
+                errors["interval"] = "too_short"
+            elif abs(user_input["opened"] - user_input["closed"]) <= 2 * user_input["tolerance"]:
+                errors["base"] = "overlap"
+            else:
+                return self.async_create_entry(title="", data=user_input)
+        opts = user_input or self.config_entry.options
+        schema = {
+            vol.Required("mode", default=opts.get("mode", "read")):
+                selector.SelectSelector({"options": ["read", "test", "drive"], "translation_key": "mode"})
+        }
+        for key, default, low, high in (
+            ("opened", 40, 0, 65534), ("closed", 1212, 0, 65534),
+            ("tolerance", 5, 0, 100), ("interval", 0, 0, 3600),
+        ):
+            schema[vol.Required(key, default=opts.get(key, default))] = vol.All(
+                vol.Coerce(int), vol.Range(min=low, max=high)
+            )
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema), errors=errors)

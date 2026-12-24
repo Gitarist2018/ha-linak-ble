@@ -11,5 +11,33 @@
       "not_seen": "No BLE2LIN detected via a connectable adapter. Check active scanning and retry.",
       "already_configured": "Receiver already configured."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "TV-Lift",
+        "description": "Supervise tests and clear the path. Test requests a stop 0.4 s after a pulse. Motion may continue. Verify direction and stop before using drive mode. Bluetooth is not an emergency stop. Set interval to 0 to disable polling.",
+        "data": {
+          "mode": "Mode",
+          "opened": "Open raw value",
+          "closed": "Closed raw value",
+          "tolerance": "Endpoint tolerance",
+          "interval": "Polling interval (0 or 60–3600 seconds)"
+        }
+      }
+    },
+    "error": {
+      "overlap": "Endpoint ranges must not overlap.",
+      "too_short": "Use zero or at least 60 seconds."
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "read": "Read only",
+        "test": "Direction test with stop request",
+        "drive": "Monitored travel"
+      }
+    }
   }
 }

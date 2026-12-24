@@ -11,5 +11,33 @@
       "not_seen": "Kein BLE2LIN über einen verbindungsfähigen Adapter sichtbar. Aktives Scanning prüfen und Einrichtung erneut starten.",
       "already_configured": "Dieser Empfänger ist schon eingerichtet."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "TV-Lift",
+        "description": "Nur unter Aufsicht und mit freiem Fahrweg testen. Der Test sendet einen Fahrimpuls und fordert nach 0,4 s Stopp an. Die Bewegung kann länger dauern. Erst nach Richtungs- und Stopptest auf Fahrt umstellen. Bluetooth ist kein Not-Aus. Abfrageintervall 0 deaktiviert die Hintergrundabfrage.",
+        "data": {
+          "mode": "Betriebsart",
+          "opened": "Rohwert geöffnet",
+          "closed": "Rohwert geschlossen",
+          "tolerance": "Toleranz je Endlage (Rohwerte)",
+          "interval": "Abfrageintervall (0 oder 60–3600 Sekunden)"
+        }
+      }
+    },
+    "error": {
+      "overlap": "Die Endlagen dürfen sich nicht überschneiden.",
+      "too_short": "0 oder mindestens 60 Sekunden wählen."
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "read": "Nur lesen",
+        "test": "Richtungstest mit Stoppanforderung",
+        "drive": "Fahrt mit Positionsüberwachung"
+      }
+    }
   }
 }
