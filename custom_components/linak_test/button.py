@@ -17,6 +17,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         LinakButton(session, "test", "LINAK Verbindung testen", "mdi:bluetooth-connect"),
         LinakButton(session, "wait", "LINAK auf Service warten", "mdi:bluetooth-searching"),
         LinakButton(session, "pair", "LINAK koppeln und prüfen", "mdi:bluetooth"),
+        LinakButton(session, "position", "LINAK Position authentifiziert lesen", "mdi:lock-check"),
         LinakButton(session, "cancel", "LINAK Test abbrechen", "mdi:stop-circle-outline"),
     ])
 
@@ -51,8 +52,11 @@ class Session:
         self.notify("Diagnose startet …")
         try:
             data = self.entry.data
-            if action == "pair":
-                result = await pair_and_check(self.hass, data["address"], data["source"], self.notify)
+            if action in ("pair", "position"):
+                result = await pair_and_check(
+                    self.hass, data["address"], data["source"], self.notify,
+                    position_only=action == "position",
+                )
             else:
                 result = await probe(self.hass, data["address"], data["source"],
                                      automatic=action == "wait", notify=self.notify)

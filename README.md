@@ -1,6 +1,6 @@
 # LINAK BLE Verbindungstest
 
-Version 1.2.0 für Home Assistant. Prüft den Bluetooth-Zugang zu einem BLE2LIN über einen ausgewählten Adapter oder ESPHome-Proxy. Experimentelle Diagnose ohne Fahrbefehle, GATT-Schreibzugriff oder Abonnement von Messwerten. Während des Versuchs kann eine Bluetooth-Verbindung belegt sein.
+Version 1.2.1 für Home Assistant. Prüft den Bluetooth-Zugang zu einem BLE2LIN über einen ausgewählten Adapter oder ESPHome-Proxy. Experimentelle Diagnose ohne Fahrbefehle, GATT-Schreibzugriff oder Abonnement von Messwerten. Während des Versuchs kann eine Bluetooth-Verbindung belegt sein.
 
 ## Installation und Update
 
@@ -8,9 +8,15 @@ In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/G
 
 Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen. Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
 
+## Position im Normalbetrieb lesen (1.2.1)
+
+Nach der ersten Kopplung den Lift im Stillstand lassen und „LINAK Position authentifiziert lesen“ drücken. Bei aktiver IKEA-Integration diese vorher deaktivieren. Die Taste wartet bis zu 45 Sekunden auf ein frisches Rohdatenpaket vom ausgewählten Gerät und Proxy, auch ohne angekündigte Service-UUID. Sie verbindet einmal, prüft den LINAK-Dienst, ruft `pair()` für die aktuelle Verbindung auf und liest nach Bestätigung das Merkmal 99fa0021. Danach wird die Verbindung getrennt. Es folgt kein zweiter Versuch.
+
+Bei ESPHome mit Bluedroid fordert dieser Aufruf Verschlüsselung an. Der Bluetooth-Stack kann dazu vorhandene Schlüssel nutzen oder eine Kopplung anstoßen. Die Integration löscht keine Schlüssel. Das Ergebnis in den Benachrichtigungen getrennt für jede bekannte Endlage notieren. Es werden keine Endlagen geraten oder Fahrbefehle gesendet.
+
 ## Koppeln und Wiederverbindung prüfen (ab 1.2.0)
 
-Nur die neue Taste „LINAK koppeln und prüfen“ fordert ausdrücklich Pairing an. Dabei können Kopplungsdaten auf dem Adapter und dem Empfänger gespeichert werden. Ob weitere Fernbedienungen gleichzeitig unterstützt werden, hängt vom Empfänger ab. Die Integration löscht keine Kopplungen. Nur mit dem eigenen Empfänger und dem dafür vorgesehenen Adapter verwenden. Für diesen Test sind die Einzelpaket-API von Home Assistant und ein Proxy mit Rohdaten und Pairing-Unterstützung erforderlich.
+Die Tasten „LINAK koppeln und prüfen“ und „LINAK Position authentifiziert lesen“ fordern ausdrücklich Pairing an. Dabei können Kopplungsdaten auf dem Adapter und dem Empfänger gespeichert werden. Ob weitere Fernbedienungen gleichzeitig unterstützt werden, hängt vom Empfänger ab. Die Integration löscht keine Kopplungen. Nur mit dem eigenen Empfänger und dem dafür vorgesehenen Adapter verwenden. Für diesen Test sind die Einzelpaket-API von Home Assistant und ein Proxy mit Rohdaten und Pairing-Unterstützung erforderlich.
 
 1. Andere Verbindungsversuche pausieren, insbesondere IKEA IDÅSEN. Den Proxy eingeschaltet lassen. Den Lift während des Versuchs in Ruhe lassen.
 2. Unter Einstellungen → Geräte & Dienste → Entitäten nach „LINAK koppeln und prüfen“ suchen und einmal drücken. Auf „Empfang bereit“ in den Benachrichtigungen warten. Erst dann das normale Kopplungsfenster laut Hersteller aktivieren. Wenn das System zuvor ausgeschaltet wurde, erst jetzt einschalten.
@@ -40,4 +46,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.2.0 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.2.1 aus.

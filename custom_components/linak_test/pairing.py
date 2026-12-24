@@ -60,7 +60,7 @@ async def attempt(info, pairing, rows, report):
     return success
 
 
-async def pair_and_check(hass, address, source, notify):
+async def pair_and_check(hass, address, source, notify, *, position_only=False):
     rows = [f"Ziel {address} · Proxy {source}"]
 
     def report(line):
@@ -68,19 +68,22 @@ async def pair_and_check(hass, address, source, notify):
 
     if not callable(getattr(bluetooth, "async_register_advertisement_callback", None)):
         return "Diese Home-Assistant-Version liefert keine Einzelpakete. Keine Kopplung."
-    for pairing in (True, False):
+    for pairing in ((True,) if position_only else (True, False)):
         if not pairing:
             report("Verbindung getrennt. Zweiter Versuch in 3 Minuten 30 Sekunden. "
                    "Bitte Lift und Fernbedienung in Ruhe lassen.")
             await asyncio.sleep(RECHECK_SECONDS)
+        need_uuid = pairing and not position_only
         info, reason = await wait_packet(
-            hass, address, source, False, 300 if pairing else 45, report,
-            mode="pair" if pairing else "reconnect",
+            hass, address, source, False, 300 if need_uuid else 45, report,
+            mode="pair" if need_uuid else "reconnect",
         )
         if info is None:
             rows.append(reason)
             break
         label = "Kopplung" if pairing else "Wiederverbindung ohne Pairing-Anforderung"
+        if position_only:
+            label = "Position mit Authentifizierung"
         rows.append(f"**{label}** · {info.rssi} dBm · {reason}")
         name = info.advertisement.local_name or info.name or ""
         if name and not name.upper().startswith("BLE2LIN"):

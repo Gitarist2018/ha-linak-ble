@@ -192,12 +192,12 @@ class PairingTests(unittest.IsolatedAsyncioTestCase):
             self.cleaned += 1
         return cleanup
 
-    async def execute(self):
+    async def execute(self, position_only=False):
         with patch.object(bt, "async_register_advertisement_callback", self.register, create=True), \
              patch.object(pairing, "BleakClient", self.factory), \
              patch.object(pairing, "RECHECK_SECONDS", 0):
             return await asyncio.wait_for(pairing.pair_and_check(
-                None, "target", "chosen", self.results.append), 1)
+                None, "target", "chosen", self.results.append, position_only=position_only), 1)
 
     async def test_complete(self):
         result = await self.execute()
@@ -239,3 +239,27 @@ class PairingTests(unittest.IsolatedAsyncioTestCase):
         self.model = "unrelated"
         self.assertIn("Gerätename weicht ab", await self.execute())
         self.assertFalse(self.events)
+
+    async def test_authenticated_position_no_service_advertisement(self):
+        self.packet = self.broadcast
+        result = await self.execute(position_only=True)
+        self.assertIn("Paket ohne Service-UUID", result)
+        self.assertIn("308", result)
+        self.assertEqual(self.events, [(0, "connect"), (0, "pair"), (0, "read"), (0, "disconnect")])
+        self.assertEqual(self.cleaned, 1)
+
+    async def test_position_pair_error(self):
+        self.fail = (0, "pair")
+        result = await self.execute(position_only=True)
+        self.assertIn("Kopplung fehlgeschlagen", result)
+        self.assertEqual(self.events, [(0, "connect"), (0, "pair"), (0, "disconnect")])
+
+    async def test_position_read_error(self):
+        self.fail = (0, "read")
+        result = await self.execute(position_only=True)
+        self.assertIn("Lesefehler", result)
+        self.assertEqual(self.events[-1], (0, "disconnect"))
+
+    async def test_observed_value(self):
+        client = NS(read_gatt_char=AsyncMock(return_value=bytes.fromhex("bc 04 00 00")))
+        self.assertIn("1212", await pairing.read_position(client))
