@@ -5,7 +5,8 @@ from time import monotonic
 from bleak import BleakClient
 from homeassistant.components import bluetooth
 
-SERVICE = "99fa0001-338a-1024-8a49-009c0215f78a"
+from .watch import SERVICE, wait_packet
+
 WAIT_SECONDS = 300
 
 
@@ -25,7 +26,16 @@ async def probe(hass, address, source, *, automatic=False, notify=None):
     target = f"Ziel {address} · Proxy {source}"
     rows = [target]
     device = selected_device(hass, address, source)
-    if automatic:
+    live = None
+    if automatic and callable(getattr(bluetooth, "async_register_advertisement_callback", None)):
+        live, reason = await wait_packet(
+            hass, address, source, device is not None and advertised(device),
+            WAIT_SECONDS, lambda msg: notify(f"{target}\n\n{msg}")
+        )
+        if live is None:
+            return f"{target}\n\n{reason}"
+        rows.append(f"{reason} nach {monotonic()-started:.1f} s.")
+    elif automatic:
         # HA may retain the UUID across packets. A missing scanner is not an edge.
         previous = device is not None and advertised(device)
         status = ("Kennung bereits sichtbar. Warte, bis sie verschwindet und erneut erscheint."
@@ -59,13 +69,13 @@ async def probe(hass, address, source, *, automatic=False, notify=None):
         if device is None:
             return f"{target}\n\nKein Geräteeintrag am gewählten Proxy. Kein Verbindungsversuch."
 
-    adv = device.advertisement
+    adv = live.advertisement if live is not None else device.advertisement
     rows.append(f"Letzter Empfang laut Home Assistant: {adv.rssi} dBm")
     if adv.local_name and not adv.local_name.upper().startswith("BLE2LIN"):
         return "\n\n".join(rows + ["Abweichender Gerätename. Test abgebrochen."])
     if notify:
         notify("\n\n".join(rows + ["Verbindungsversuch läuft …"]))
-    client = BleakClient(device.ble_device, timeout=18.0)
+    client = BleakClient(live.device if live is not None else device.ble_device, timeout=18.0)
     attempt = monotonic()
     try:
         async with asyncio.timeout(25):

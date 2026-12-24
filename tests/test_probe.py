@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 
-bt = Mock()
+bt = NS()
 notify = Mock()
 modules = {"bleak": NS(BleakClient=Mock()),
            "homeassistant.components": NS(bluetooth=bt, persistent_notification=notify),
@@ -99,3 +99,51 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.client.disconnect.assert_awaited_once()
+
+    async def live(self, payloads, seconds=0.1):
+        self.scan.return_value = [sighting(True)]
+        cleanup = Mock()
+        def register(hass, callback, address):
+            for raw, source, services in payloads:
+                adv = sighting(True)
+                info = NS(address=address, device=adv.ble_device, connectable=True,
+                          advertisement=adv.advertisement, source=source,
+                          service_uuids=services, raw=raw)
+                asyncio.get_running_loop().call_soon(callback, info)
+            return cleanup
+        with patch.object(bt, "async_register_advertisement_callback", register, create=True), \
+             patch.object(p, "WAIT_SECONDS", seconds):
+            result = await p.probe(None, "receiver", "chosen", automatic=True, notify=self.msg)
+        cleanup.assert_called_once()
+        return result
+
+    async def test_live_with_cached_uuid(self):
+        packet = bytes.fromhex("02010611078af715029c00498a24108a330100fa99")
+        result = await self.live([(packet, "chosen", [p.SERVICE])] * 2)
+        self.assertIn("Funkpaket", result)
+        self.client.connect.assert_awaited_once()
+
+    async def test_merged_uuid_is_ignored(self):
+        raw = bytes.fromhex("11068af715029c00498a24108a330100fa99")
+        result = await self.live([(raw, "other", [p.SERVICE]),
+                                  (b"\x02\x01\x06", "chosen", [p.SERVICE]),
+                                  (b"\x11\xff"+raw[2:], "chosen", [p.SERVICE]),
+                                  (raw[:-1], "chosen", [p.SERVICE])], 0.02)
+        self.assertIn("3 neue Meldungen", result)
+        p.BleakClient.assert_not_called()
+
+    async def test_live_without_raw_requires_edge(self):
+        result = await self.live([(None, "chosen", uuids)
+                                  for uuids in ([p.SERVICE], [], [p.SERVICE])])
+        self.assertIn("ohne Rohdaten", result)
+
+    async def test_cancel_removes_live_subscription(self):
+        cleanup = Mock()
+        with patch.object(bt, "async_register_advertisement_callback", lambda *a: cleanup, create=True):
+            self.scan.return_value = [sighting(True)]
+            task = asyncio.create_task(p.probe(None, "receiver", "chosen", automatic=True, notify=self.msg))
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        cleanup.assert_called_once()
+        p.BleakClient.assert_not_called()
