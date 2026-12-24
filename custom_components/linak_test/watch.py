@@ -24,7 +24,7 @@ def contains_service(raw):
     return False
 
 
-async def wait_packet(hass, address, source, cached, seconds, notify):
+async def wait_packet(hass, address, source, cached, seconds, notify, *, mode="observe"):
     """Ignore stored services whenever packet-level data is available."""
     hit = asyncio.get_running_loop().create_future()
     packets = raw_count = 0
@@ -40,8 +40,13 @@ async def wait_packet(hass, address, source, cached, seconds, notify):
         raw = getattr(info, "raw", None)
         if raw is not None:
             raw_count += 1
-            if contains_service(raw):
+            if mode == "reconnect":
+                state = "Service-UUID noch angekündigt" if contains_service(raw) else "Paket ohne Service-UUID"
+                hit.set_result((info, state))
+            elif contains_service(raw):
                 hit.set_result((info, "Service-UUID im neuen Funkpaket"))
+            return
+        if mode != "observe":
             return
         # Some backends only deliver merged data. Require a new transition.
         present = any(u.lower() == SERVICE for u in info.service_uuids)
@@ -51,7 +56,10 @@ async def wait_packet(hass, address, source, cached, seconds, notify):
 
     unsubscribe = bluetooth.async_register_advertisement_callback(hass, receive, address)
     try:
-        notify("Empfang bereit. Warte bis zu 5 Minuten auf neue LINAK-Pakete.")
+        if mode == "reconnect":
+            notify("Warte bis zu 45 Sekunden auf ein neues Paket zur Wiederverbindung.")
+        else:
+            notify("Empfang bereit. Warte bis zu 5 Minuten auf neue LINAK-Pakete.")
         try:
             async with asyncio.timeout(seconds):
                 return await hit

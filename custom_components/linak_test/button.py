@@ -5,6 +5,7 @@ import logging
 from homeassistant.components import persistent_notification
 from homeassistant.components.button import ButtonEntity
 
+from .pairing import pair_and_check
 from .probe import probe
 
 _LOGGER = logging.getLogger(__name__)
@@ -15,6 +16,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([
         LinakButton(session, "test", "LINAK Verbindung testen", "mdi:bluetooth-connect"),
         LinakButton(session, "wait", "LINAK auf Service warten", "mdi:bluetooth-searching"),
+        LinakButton(session, "pair", "LINAK koppeln und prüfen", "mdi:bluetooth"),
         LinakButton(session, "cancel", "LINAK Test abbrechen", "mdi:stop-circle-outline"),
     ])
 
@@ -42,15 +44,18 @@ class Session:
         if running:
             return
         self.task = self.entry.async_create_background_task(
-            self.hass, self.run(action == "wait"), "linak_test_probe"
+            self.hass, self.run(action), "linak_test_probe"
         )
 
-    async def run(self, automatic):
+    async def run(self, action):
         self.notify("Diagnose startet …")
         try:
             data = self.entry.data
-            result = await probe(self.hass, data["address"], data["source"],
-                                 automatic=automatic, notify=self.notify)
+            if action == "pair":
+                result = await pair_and_check(self.hass, data["address"], data["source"], self.notify)
+            else:
+                result = await probe(self.hass, data["address"], data["source"],
+                                     automatic=action == "wait", notify=self.notify)
         except Exception as exc:
             _LOGGER.exception("LINAK Diagnosefehler")
             result = f"Diagnosefehler {type(exc).__name__}: {exc}"

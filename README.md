@@ -1,14 +1,26 @@
 # LINAK BLE Verbindungstest
 
-Version 1.1.1 für Home Assistant. Prüft den Bluetooth-Zugang zu einem BLE2LIN über einen ausgewählten Adapter oder ESPHome-Proxy. Experimentelle Diagnose ohne Fahrbefehle, aktive Kopplungsanforderung, GATT-Schreibzugriff oder Abonnement von Messwerten. Während des Versuchs kann eine Bluetooth-Verbindung belegt sein.
+Version 1.2.0 für Home Assistant. Prüft den Bluetooth-Zugang zu einem BLE2LIN über einen ausgewählten Adapter oder ESPHome-Proxy. Experimentelle Diagnose ohne Fahrbefehle, GATT-Schreibzugriff oder Abonnement von Messwerten. Während des Versuchs kann eine Bluetooth-Verbindung belegt sein.
 
 ## Installation und Update
 
 In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK BLE Verbindungstest“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
 
-Bei einem Update von 1.0.0 bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen. Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
+Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen. Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
 
-## Automatischer Versuch
+## Koppeln und Wiederverbindung prüfen (ab 1.2.0)
+
+Nur die neue Taste „LINAK koppeln und prüfen“ fordert ausdrücklich Pairing an. Dabei können Kopplungsdaten auf dem Adapter und dem Empfänger gespeichert werden. Ob weitere Fernbedienungen gleichzeitig unterstützt werden, hängt vom Empfänger ab. Die Integration löscht keine Kopplungen. Nur mit dem eigenen Empfänger und dem dafür vorgesehenen Adapter verwenden. Für diesen Test sind die Einzelpaket-API von Home Assistant und ein Proxy mit Rohdaten und Pairing-Unterstützung erforderlich.
+
+1. Andere Verbindungsversuche pausieren, insbesondere IKEA IDÅSEN. Den Proxy eingeschaltet lassen. Den Lift während des Versuchs in Ruhe lassen.
+2. Unter Einstellungen → Geräte & Dienste → Entitäten nach „LINAK koppeln und prüfen“ suchen und einmal drücken. Auf „Empfang bereit“ in den Benachrichtigungen warten. Erst dann das normale Kopplungsfenster laut Hersteller aktivieren. Wenn das System zuvor ausgeschaltet wurde, erst jetzt einschalten.
+3. Der Test wartet höchstens fünf Minuten auf die Servicekennung in einem neuen Rohdatenpaket vom gewählten Adapter. Nach Verbindung und Dienstprüfung fordert er einmal Pairing an und liest das Merkmal 99fa0021. Anschließend wird die Trennung angefordert. Keine Fahr- oder Aufweckbefehle.
+4. Bei bestätigtem Pairing und erfolgreicher Trennung wartet die Integration 210 Sekunden, dann bis zu 45 Sekunden auf ein frisches Rohdatenpaket. Sie verbindet sich einmal über denselben Adapter ohne neuen Pairing-Aufruf und liest das Merkmal erneut. Währenddessen weder neu starten noch die Fernbedienung betätigen. Der Abschlussbericht ersetzt die Fortschrittsmeldung.
+5. „LINAK Test abbrechen“ beendet die Prüfung. Eine bereits gespeicherte Kopplung bleibt erhalten. Bei einem Abbruch während der Kopplung kann deren Status unklar bleiben.
+
+Die Ausgabe unterscheidet Kopplung, Lesen und Wiederverbindung. Der Wert von 99fa0021 wird als Hexfolge und bei vier Bytes zusätzlich als erste zwei Bytes in Little-Endian-Reihenfolge angezeigt. Die Zuordnung zu den Endlagen eines TV-Lifts ist offen. Ein einzelnes Paket ohne Servicekennung belegt kein geschlossenes Kopplungsfenster. Eine erfolgreiche Wiederverbindung belegt keine Speicherung über einen Neustart hinweg.
+
+## Automatischer Versuch ohne Pairing-Anforderung
 
 1. Etwaige parallele Verbindungsversuche anderer Integrationen oder Apps beenden. Den ESPHome-Proxy online lassen. Der separate ESPHome-Funktest ist nicht erforderlich.
 2. Unter Einstellungen → Geräte & Dienste → Entitäten nach „LINAK“ suchen. „LINAK auf Service warten“ einmal drücken. Alternativ unter Entwicklerwerkzeuge → Aktionen die Aktion button.press mit dieser Entität ausführen.
@@ -22,10 +34,10 @@ Ab 1.1.1 abonniert die Integration während der Wartezeit neue Bluetooth-Meldung
 
 Liefert ein Adapter keine Rohdaten, muss die zusammengeführte Serviceanzeige von fehlend auf sichtbar wechseln. Bei älteren Home-Assistant-Versionen ohne Einzelpaket-API wird wie zuvor alle 250 ms die Anzeige geprüft. In beiden Fällen kann eine zwischengespeicherte Kennung die Erkennung verzögern. Das manuelle Testen bleibt möglich.
 
-Ein Treffer belegt die Ankündigung eines Dienstes. Ob sich das Gerät verbinden oder steuern lässt, ist eine eigene Frage. Bei Erfolg enthält die Benachrichtigung die vom Bluetooth-Client gemeldeten GATT-Dienste, Merkmale und Zugriffsarten. Ein Cache kann beteiligt sein. Die Integration liest keine Positionswerte aus. Bei Fehlern werden Fehlertyp, verfügbare Meldung und Dauer angezeigt. Vor öffentlicher Weitergabe Geräteadressen entfernen.
+Ein Treffer belegt die Ankündigung eines Dienstes. Ob sich das Gerät verbinden oder steuern lässt, ist eine eigene Frage. Bei Erfolg enthält die Benachrichtigung die vom Bluetooth-Client gemeldeten GATT-Dienste, Merkmale und Zugriffsarten. Ein Cache kann beteiligt sein. Die beiden bisherigen Verbindungstests lesen keine Positionswerte aus. Bei Fehlern werden Fehlertyp, verfügbare Meldung und Dauer angezeigt. Vor öffentlicher Weitergabe Geräteadressen entfernen.
 
 Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder nächsten Test erhalten. Zum Wechsel des Adapters den Integrationseintrag entfernen und neu anlegen. Zum Deinstallieren anschließend in HACS entfernen oder den manuell kopierten Ordner löschen und Home Assistant neu starten.
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.1.1 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.2.0 aus.

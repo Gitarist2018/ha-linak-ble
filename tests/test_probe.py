@@ -11,7 +11,7 @@ modules = {"bleak": NS(BleakClient=Mock()),
            "homeassistant.components": NS(bluetooth=bt, persistent_notification=notify),
            "homeassistant.components.button": NS(ButtonEntity=object)}
 with patch.dict(sys.modules, modules):
-    from custom_components.linak_test import probe as p, button
+    from custom_components.linak_test import probe as p, button, pairing
 
 
 def sighting(has_uuid=False, source="chosen", name="BLE2LIN demo", address="receiver"):
@@ -147,3 +147,95 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(task, return_exceptions=True)
         cleanup.assert_called_once()
         p.BleakClient.assert_not_called()
+
+
+class PairingTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.events = []
+        self.clients = []
+        self.results = []
+        self.packet = bytes.fromhex("11078af715029c00498a24108a330100fa99")
+        self.broadcast = b"\x02\x01\x06"
+        self.model = "BLE2LIN demo"
+        self.fail = None
+        self.service = p.SERVICE
+        self.cleaned = 0
+
+    def factory(self, device, **kwargs):
+        self.assertEqual(device.address, "target")
+        idx = len(self.clients)
+        async def event(key, value=None):
+            self.events.append((idx, key))
+            if (idx, key) == self.fail:
+                raise RuntimeError("simulated failure")
+            return value
+        def read(uuid):
+            self.assertEqual(uuid, "99fa0021-338a-1024-8a49-009c0215f78a")
+            return event("read", bytes.fromhex("34010000"))
+        client = NS(services=[NS(uuid=self.service)], connect=lambda: event("connect"),
+                    pair=lambda: event("pair"), read_gatt_char=read,
+                    disconnect=lambda: event("disconnect"))
+        self.clients.append(client)
+        return client
+
+    def register(self, hass, fn, address):
+        def send(raw, source):
+            fn(NS(device=NS(address=address), address=address, source=source,
+                  connectable=True, raw=raw, rssi=-81, name=self.model,
+                  advertisement=NS(local_name=self.model), service_uuids=[p.SERVICE]))
+        loop = asyncio.get_running_loop()
+        loop.call_soon(send, self.packet, "different")
+        loop.call_soon(send, None, "chosen")
+        loop.call_soon(send, self.broadcast, "chosen")
+        loop.call_soon(send, self.packet, "chosen")
+        def cleanup():
+            self.cleaned += 1
+        return cleanup
+
+    async def execute(self):
+        with patch.object(bt, "async_register_advertisement_callback", self.register, create=True), \
+             patch.object(pairing, "BleakClient", self.factory), \
+             patch.object(pairing, "RECHECK_SECONDS", 0):
+            return await asyncio.wait_for(pairing.pair_and_check(
+                None, "target", "chosen", self.results.append), 1)
+
+    async def test_complete(self):
+        result = await self.execute()
+        self.assertEqual(self.events, [(0,"connect"), (0,"pair"), (0,"read"),
+                                       (0,"disconnect"), (1,"connect"), (1,"read"), (1,"disconnect")])
+        self.assertIn("Paket ohne Service-UUID", result)
+        self.assertEqual(result.count("308"), 2)
+        self.assertEqual(self.cleaned, 2)
+
+    async def test_denied(self):
+        self.fail = (0, "pair")
+        self.assertIn("Kopplung fehlgeschlagen", await self.execute())
+        self.assertEqual(self.events, [(0,"connect"), (0,"pair"), (0,"disconnect")])
+
+    async def test_no_service(self):
+        self.service = "missing"
+        self.assertIn("Dienst fehlt", await self.execute())
+        self.assertEqual(self.events, [(0,"connect"), (0,"disconnect")])
+
+    async def test_read_error_still_rechecks(self):
+        self.fail = (0, "read")
+        result = await self.execute()
+        self.assertIn("Lesefehler", result)
+        self.assertIn("Wiederverbindung gelungen", result)
+
+    async def test_reconnect_error_keeps_pair_result(self):
+        self.fail = (1, "connect")
+        result = await self.execute()
+        self.assertIn("Verbindungsaufbau fehlgeschlagen", result)
+        self.assertIn("Pairing vom Bluetooth-Client bestätigt", result)
+        self.assertEqual(self.events[-1], (1, "disconnect"))
+
+    async def test_disconnect_error_stops(self):
+        self.fail = (0, "disconnect")
+        self.assertIn("Trennung nicht bestätigt", await self.execute())
+        self.assertEqual(len(self.clients), 1)
+
+    async def test_wrong_name(self):
+        self.model = "unrelated"
+        self.assertIn("Gerätename weicht ab", await self.execute())
+        self.assertFalse(self.events)
