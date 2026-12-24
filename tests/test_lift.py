@@ -19,7 +19,19 @@ class HAError(Exception):
     pass
 
 
+async def fake_establish(factory, device, name, *, max_attempts, use_services_cache):
+    assert name == device.address and max_attempts == 1 and not use_services_cache
+    client = factory(device)
+    try:
+        await client.connect()
+    except BaseException:
+        await client.disconnect()
+        raise
+    return client
+
+
 modules = {
+    "bleak_retry_connector": NS(establish_connection=fake_establish),
     "bleak": NS(BleakClient=Mock()),
     "homeassistant.components": NS(bluetooth=Mock()),
     "homeassistant.components.cover": NS(CoverEntity=object, CoverEntityFeature=Feature),
@@ -61,14 +73,14 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         return [c.args[1].hex() for c in self.client.write_gatt_char.await_args_list]
 
     async def test_open(self):
-        self.inputs(1212,1212,800,41,40,40,40,40)
+        self.inputs(2670,2670,800,41,40,40,40,40)
         await self.lift.async_open_cover()
         self.assertEqual(self.writes(), ["4600"])
         self.assertFalse(self.lift._attr_is_closed)
         self.client.disconnect.assert_awaited_once()
 
     async def test_close(self):
-        self.inputs(40,40,700,1212,1212,1212,1212)
+        self.inputs(40,40,700,2670,2670,2670,2670)
         await self.lift.async_close_cover()
         self.assertEqual(self.writes(), ["4700"])
         self.assertTrue(self.lift._attr_is_closed)
@@ -172,13 +184,13 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.lift._attr_is_closed)
 
     async def test_diagnostic(self):
-        self.inputs(1212)
-        self.assertIn("1212", await self.lift.diagnostic_read())
+        self.inputs(2670)
+        self.assertIn("2670", await self.lift.diagnostic_read())
         self.assertTrue(self.lift._attr_is_closed)
         self.assertFalse(self.writes())
 
     def test_endpoints(self):
-        self.assertEqual(motor.endpoint(1217,{}),"closed")
+        self.assertEqual(motor.endpoint(2675,{}),"closed")
         self.assertEqual(motor.endpoint(46,{}),"between")
         self.assertEqual(motor.endpoint(46,{"tolerance":6}),"open")
         with self.assertRaises(motor.LiftError):
@@ -197,7 +209,58 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.writes())
 
     async def test_moving_inside_tolerance(self):
-        self.inputs(1212,1212,struct.pack("<Hh",44,-4),struct.pack("<Hh",44,-2),40,40,40,40)
+        self.inputs(2670,2670,struct.pack("<Hh",44,-4),struct.pack("<Hh",44,-2),40,40,40,40)
         await self.lift.async_open_cover()
         self.assertEqual(self.writes(), ["4600"])
         self.assertEqual(self.lift._attr_extra_state_attributes["raw_position"],40)
+
+    async def test_old_calibration_reports_raw_but_blocks_drive(self):
+        self.lift.options["closed"] = 1212
+        self.inputs(2670, 2670)
+        msg = await self.lift.diagnostic_read()
+        self.assertIn("2670", msg)
+        self.assertIn("out_of_range", msg)
+        self.assertIsNone(self.lift._attr_is_closed)
+        self.assertEqual(self.lift._attr_extra_state_attributes["raw_position"], 2670)
+        with self.assertRaisesRegex(HAError, "außerhalb"):
+            await self.lift.async_open_cover()
+        self.assertFalse(self.writes())
+
+    async def test_refresh_outside(self):
+        self.inputs(3000)
+        await self.lift.async_update()
+        self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "out_of_range")
+        self.assertIsNone(self.lift._attr_is_closed)
+        self.assertFalse(self.writes())
+
+    async def test_refresh_moving_at_limit(self):
+        self.inputs(struct.pack("<Hh", 2669, 2))
+        await self.lift.async_update()
+        self.assertEqual(self.lift._attr_extra_state_attributes["raw_speed"], 2)
+        self.assertIsNone(self.lift._attr_is_closed)
+
+    async def test_stop_with_coasting(self):
+        self.inputs(220, 280)
+        with self.assertRaisesRegex(HAError, "220 → 280"):
+            await self.lift.async_stop_cover()
+        self.assertEqual(self.writes(), ["ff00"])
+
+    async def test_impulse_did_not_stop(self):
+        self.lift.options["mode"] = "test"
+        self.inputs(40, 40, struct.pack("<Hh", 200, 19), struct.pack("<Hh", 240, 20))
+        with self.assertRaisesRegex(HAError, "200 → 240, Bewegungswerte 19 → 20"):
+            await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700", "ff00"])
+        self.assertIsNone(self.lift._attr_is_closed)
+
+    async def test_stop_missing_feedback(self):
+        self.inputs(245, TimeoutError())
+        with self.assertRaisesRegex(HAError, "Stillstand ungeprüft"):
+            await self.lift.async_stop_cover()
+        self.assertEqual(self.writes(), ["ff00"])
+
+    async def test_previous_limit_is_between(self):
+        self.inputs(1212)
+        await self.lift.async_update()
+        self.assertIsNone(self.lift._attr_is_closed)
+        self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "between")

@@ -5,6 +5,7 @@ import struct
 from time import monotonic
 
 from bleak import BleakClient
+from bleak_retry_connector import establish_connection
 
 from .pairing import POSITION
 from .probe import selected_device
@@ -20,13 +21,15 @@ class LiftError(Exception):
     """Invalid position or failed move."""
 
 
-def endpoint(value, options):
+def endpoint(value, options, *, strict=True):
     low = options.get("opened", 40)
-    high = options.get("closed", 1212)
+    high = options.get("closed", 2670)
     tol = options.get("tolerance", 5)
     if abs(high - low) <= 2 * tol:
         raise LiftError("Endlagen überlappen.")
     if not min(low, high) - tol <= value <= max(low, high) + tol:
+        if not strict:
+            return "out_of_range"
         raise LiftError(f"Rohwert {value} außerhalb der Endlagen. Kalibrierung prüfen.")
     if abs(value - low) <= tol:
         return "open"
@@ -35,13 +38,14 @@ def endpoint(value, options):
     return "between"
 
 
-async def sample(client, options):
+async def sample(client, options=None):
     async with asyncio.timeout(1.5):
         data = await client.read_gatt_char(POSITION)
     if len(data) != 4:
         raise LiftError("Unerwartete Länge der Positionsdaten.")
     value, speed = struct.unpack("<Hh", data)
-    endpoint(value, options)
+    if options is not None:
+        endpoint(value, options)
     return value, speed
 
 
@@ -65,9 +69,13 @@ async def connection(hass, data, *, retries, abort):
                 name = device.advertisement.local_name or ""
                 if name and not name.upper().startswith("BLE2LIN"):
                     raise LiftError("Gerätename stimmt nicht überein.")
-                client = BleakClient(device.ble_device, timeout=12.0)
+                client = None
                 async with asyncio.timeout(18):
-                    await client.connect()
+                    target_device = device.ble_device
+                    client = await establish_connection(
+                        BleakClient, target_device, target_device.address,
+                        max_attempts=1, use_services_cache=False,
+                    )
                     if not any(s.uuid.lower() == SERVICE for s in client.services):
                         raise LiftError("LINAK-Dienst fehlt.")
                     if await client.pair() is False:
@@ -111,7 +119,7 @@ async def move(client, options, opening, abort, update, expires):
     destination = "open" if opening else "closed"
     if endpoint(value, options) == destination:
         return
-    sign = 1 if options.get("opened", 40) > options.get("closed", 1212) else -1
+    sign = 1 if options.get("opened", 40) > options.get("closed", 2670) else -1
     if not opening:
         sign = -sign
     if abort.is_set():
@@ -151,12 +159,8 @@ async def move(client, options, opening, abort, update, expires):
                 await send(client, STOP)
             except Exception as exc:
                 raise LiftError("Stopp nicht bestätigt! Lift vor Ort prüfen.") from exc
-    await asyncio.sleep(0.5)
-    final, speed = await sample(client, options)
-    await asyncio.sleep(0.3)
-    check, speed2 = await sample(client, options)
-    if speed or speed2 or final != check:
-        raise LiftError("Stillstand nicht bestätigt! Lift vor Ort prüfen.")
+    final = await confirm_stillness(client)
+    endpoint(final, options)
     update(final, None)
     if (final - start) * sign < 0:
         raise LiftError("Falsche Richtung gemessen. Keine weitere Fahrt starten.")
@@ -164,3 +168,21 @@ async def move(client, options, opening, abort, update, expires):
         raise LiftError("Keine Positionsänderung erkannt.")
     if mode == "drive" and not abort.is_set() and endpoint(final, options) != destination:
         raise LiftError("Endlage nicht erreicht. Keine automatische Fortsetzung.")
+
+
+async def confirm_stillness(client):
+    """Report observed motion independently of the configured limits."""
+    try:
+        await asyncio.sleep(0.5)
+        first, speed = await sample(client)
+        await asyncio.sleep(0.3)
+        second, speed2 = await sample(client)
+    except Exception as exc:
+        raise LiftError("Stillstand ungeprüft. Lift vor Ort prüfen. "
+                        f"Messfehler {exc or type(exc).__name__}") from exc
+    if speed or speed2 or first != second:
+        raise LiftError(
+            f"Stillstand nicht bestätigt! Lift vor Ort prüfen. "
+            f"Rohwerte {first} → {second}, Bewegungswerte {speed} → {speed2}."
+        )
+    return second

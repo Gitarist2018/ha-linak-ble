@@ -3,6 +3,7 @@ import asyncio
 from time import monotonic
 
 from bleak import BleakClient
+from bleak_retry_connector import establish_connection
 from homeassistant.components import bluetooth
 
 from .watch import SERVICE, wait_packet
@@ -75,11 +76,15 @@ async def probe(hass, address, source, *, automatic=False, notify=None):
         return "\n\n".join(rows + ["Abweichender Gerätename. Test abgebrochen."])
     if notify:
         notify("\n\n".join(rows + ["Verbindungsversuch läuft …"]))
-    client = BleakClient(live.device if live is not None else device.ble_device, timeout=18.0)
+    client = None
     attempt = monotonic()
     try:
         async with asyncio.timeout(25):
-            await client.connect()
+            target_device = live.device if live is not None else device.ble_device
+            client = await establish_connection(
+                BleakClient, target_device, target_device.address,
+                max_attempts=1, use_services_cache=False,
+            )
             rows.append("Verbunden. GATT-Dienste und Eigenschaften laut Bluetooth-Client")
             count = 0
             for service in client.services:
@@ -97,7 +102,8 @@ async def probe(hass, address, source, *, automatic=False, notify=None):
         rows.append(f"Dauer des Verbindungsversuchs: {monotonic()-attempt:.1f} s")
         try:
             async with asyncio.timeout(6):
-                await client.disconnect()
+                if client is not None:
+                    await client.disconnect()
         except Exception as exc:
             rows.append(f"Trennung nicht bestätigt: {type(exc).__name__} {exc}")
     return "\n\n".join(rows)

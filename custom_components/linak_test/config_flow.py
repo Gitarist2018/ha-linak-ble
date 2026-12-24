@@ -66,7 +66,7 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
                 selector.SelectSelector({"options": ["read", "test", "drive"], "translation_key": "mode"})
         }
         for key, default, low, high in (
-            ("opened", 40, 0, 65534), ("closed", 1212, 0, 65534),
+            ("opened", 40, 0, 65534), ("closed", 2670, 0, 65534),
             ("tolerance", 5, 0, 100), ("interval", 0, 0, 3600),
         ):
             schema[vol.Required(key, default=opts.get(key, default))] = vol.All(

@@ -2,6 +2,7 @@
 import asyncio
 
 from bleak import BleakClient
+from bleak_retry_connector import establish_connection
 from homeassistant.components import bluetooth
 
 from .watch import SERVICE, wait_packet
@@ -26,12 +27,16 @@ async def read_position(client):
 
 
 async def attempt(info, pairing, rows, report):
-    client = BleakClient(info.device, timeout=18.0)
+    client = None
     stage = "Verbindungsaufbau"
     success = False
     try:
         async with asyncio.timeout(25):
-            await client.connect()
+            target_device = info.device
+            client = await establish_connection(
+                BleakClient, target_device, target_device.address,
+                max_attempts=1, use_services_cache=False,
+            )
         rows.append("Verbunden.")
         if pairing:
             stage = "Prüfung des LINAK-Dienstes"
@@ -53,7 +58,8 @@ async def attempt(info, pairing, rows, report):
     finally:
         try:
             async with asyncio.timeout(8):
-                await client.disconnect()
+                if client is not None:
+                    await client.disconnect()
         except Exception as exc:
             rows.append(f"Trennung nicht bestätigt: {type(exc).__name__} {str(exc)[:150]}")
             success = False

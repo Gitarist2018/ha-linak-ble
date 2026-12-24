@@ -7,7 +7,22 @@ from unittest.mock import AsyncMock, Mock, patch
 
 bt = NS()
 notify = Mock()
-modules = {"bleak": NS(BleakClient=Mock()),
+
+
+async def fake_establish(factory, device, name, *, max_attempts, use_services_cache):
+    assert name == device.address and max_attempts == 1 and not use_services_cache
+    client = factory(device)
+    try:
+        await client.connect()
+    except BaseException:
+        await client.disconnect()
+        raise
+    return client
+
+
+modules = {
+           "bleak_retry_connector": NS(establish_connection=fake_establish),
+           "bleak": NS(BleakClient=Mock()),
            "homeassistant.helpers.entity": NS(EntityCategory=NS(DIAGNOSTIC="diagnostic")),
            "homeassistant.components": NS(bluetooth=bt, persistent_notification=notify),
            "homeassistant.components.button": NS(ButtonEntity=object)}

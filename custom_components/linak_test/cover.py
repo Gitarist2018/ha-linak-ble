@@ -8,7 +8,7 @@ from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 
-from .motor import LiftError, STOP, connection, endpoint, move, sample, send
+from .motor import LiftError, STOP, confirm_stillness, connection, endpoint, move, sample, send
 
 PARALLEL_UPDATES = 0
 _LOGGER = logging.getLogger(__name__)
@@ -59,13 +59,15 @@ class Lift(CoverEntity):
         self.abort.set()
         await self.idle.wait()
 
-    def _record(self, value, direction=None):
-        state = endpoint(value, self.options) if value is not None else "unknown"
+    def _record(self, value, direction=None, *, speed=None):
+        state = endpoint(value, self.options, strict=False) if value is not None else "unknown"
+        if speed and state != "out_of_range":
+            state = "moving"
         self._attr_is_closed = {"open": False, "closed": True}.get(state)
         self._attr_is_opening = direction == "open"
         self._attr_is_closing = direction == "closed"
         self._attr_extra_state_attributes = {
-            "raw_position": value, "limit": state, "mode": self.mode,
+            "raw_position": value, "raw_speed": speed if value is not None else None, "limit": state, "mode": self.mode,
             "measured_at": datetime.now(timezone.utc).isoformat() if value is not None else None,
         }
         if self.hass:
@@ -78,8 +80,8 @@ class Lift(CoverEntity):
         try:
             async with connection(self.hass, self.entry.data, retries=2,
                                   abort=asyncio.Event()) as client:
-                value, speed = await sample(client, self.options)
-                self._record(None if speed else value)
+                value, speed = await sample(client)
+                self._record(value, speed=speed)
                 return (f"Position authentifiziert gelesen. Rohwert {value}, "
                         f"Bewegungswert {speed}, Endlage {self._attr_extra_state_attributes['limit']}.")
         except Exception:
@@ -134,11 +136,10 @@ class Lift(CoverEntity):
                 else:
                     if action == "stop":
                         await send(client, STOP)
-                        await asyncio.sleep(0.5)
-                    value, speed = await sample(client, self.options)
-                    if speed and action == "stop":
-                        raise LiftError("Stillstand nicht bestätigt. Lift vor Ort prüfen.")
-                    self._record(None if speed else value)
+                        value, speed = await confirm_stillness(client), 0
+                    else:
+                        value, speed = await sample(client)
+                    self._record(value, speed=speed)
         except asyncio.CancelledError:
             self._record(None)
             raise
