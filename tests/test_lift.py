@@ -331,7 +331,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
     async def test_slow_read(self):
         self.enable_pulse()
         async def slow(*args):
-            await real_sleep(0.24)
+            await real_sleep(0.335)
             return self.moving(300)
         self.client.read_gatt_char.side_effect = slow
         self.assertIn("zu langsam", await motor.pulse_block_reason(
@@ -507,16 +507,22 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.lift.set_phase("idle")
         self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
 
+    async def test_manual_stop_269ms_first_response(self):
+        await self.check_manual_stop_timing(0.269, 0.14)
+
     async def test_manual_stop_269ms_second_response(self):
+        await self.check_manual_stop_timing(0.14, 0.269)
+
+    async def check_manual_stop_timing(self, first_delay, second_delay):
         self.enable_pulse("drive")
         frames = iter([2670, 2670, 2200, 2140, 2100, 2100])
 
         async def read(*args):
             position = next(frames)
             if position == 2200:
-                await real_sleep(0.14)
+                await real_sleep(first_delay)
             if position == 2140:
-                await real_sleep(0.269)
+                await real_sleep(second_delay)
             return self.moving(position, -1632 if position in (2200, 2140) else 0)
 
         async def request(*args, **kwargs):
@@ -577,3 +583,28 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
                 await self.lift.async_stop_cover()
         self.assertFalse(self.writes())
         self.client.disconnect.assert_awaited_once()
+
+    async def test_reason_visible_after_full_next_trip(self):
+        self.enable_pulse()
+        self.inputs(40, 40, 130, 148, 198)
+        with self.assertRaisesRegex(HAError, "Stillstand"):
+            await self.lift.async_close_cover()
+        reason = self.lift.stop_reason
+        self.assertTrue(reason)
+        self.lift.options["mode"] = "drive"
+        self.inputs(2670, 2670, 1200, 40, 40, 40, 40)
+        await self.lift.async_open_cover()
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertNotIn("last_stop_reason", attrs)
+        self.assertTrue(any("pulse_skipped" in e and reason in e for e in attrs["command_log"]))
+
+    async def test_manual_stop_combined_budget(self):
+        self.enable_pulse("drive")
+        async def read(*args):
+            await real_sleep(0.28)
+            return self.moving(2200 if self.client.read_gatt_char.await_count == 1 else 2140, -1632)
+        self.client.read_gatt_char.side_effect = read
+        reason = await motor.pulse_block_reason(
+            self.client, self.lift.options, 2670, -1, asyncio.get_running_loop().time(), lambda: True)
+        self.assertIn("Zeit", reason)
+        self.assertFalse(self.writes())

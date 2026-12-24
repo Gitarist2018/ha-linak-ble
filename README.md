@@ -1,6 +1,11 @@
-# LINAK BLE TV-Lift · 1.3.5
+# LINAK BLE TV-Lift · 1.3.6
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.3.6
+
+- Beim manuellen Stopp während einer überwachten Fahrt dürfen beide Positionsantworten jeweils bis zu 300 ms benötigen. Für die gesamte Entscheidung einschließlich Messpause gelten weiterhin 650 ms ab Eingang der Stoppanforderung. Die übrigen Bewegungsprüfungen und der automatische Richtungstest bleiben unverändert. Die Zeitgrenze garantiert keinen mechanischen Halt.
+- Das Attribut `command_log` enthält die letzten 24 Ereignisse. Bei `pulse_skipped` steht der Grund direkt im Eintrag. Er bleibt dort auch nach einer weiteren Fahrt lesbar, bis neuere Ereignisse ihn verdrängen oder die Integration neu geladen wird. Die Attribute `last_stop_check` und `last_stop_reason` beziehen sich weiterhin auf die aktuelle oder letzte Fahrt.
 
 ## Änderungen in 1.3.5
 
@@ -97,4 +102,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.5 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.6 aus.

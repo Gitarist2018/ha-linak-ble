@@ -79,7 +79,7 @@ class Lift(CoverEntity):
 
     def _event(self, message):
         stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
-        self.events = [*self.events[-11:], f"{stamp} {message}"]
+        self.events = [*self.events[-23:], f"{stamp} {message}"]
         _LOGGER.debug("LINAK %s", message)
 
     def set_phase(self, phase):
@@ -162,7 +162,7 @@ class Lift(CoverEntity):
 
     def _report_stop(self, result, reason=None):
         if result:
-            self._event(result)
+            self._event(f"{result} · {reason}" if reason else result)
         self.stop_result = result
         self.stop_reason = reason
         if reason:

@@ -110,6 +110,7 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
     """Return None only after two fresh matching samples on the same connection."""
     clock = asyncio.get_running_loop().time
     window = 1.3 if startup else 0.65
+    first_limit, second_limit = (0.35, 0.20) if startup else (0.30, 0.30)
     deadline = requested + window
     stage = "erster Messung"
     if clock() >= deadline:
@@ -124,7 +125,7 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
                 first, v1 = await sample(client, options)
                 middle = clock()
                 duration = middle - before
-                if duration > (0.35 if startup else 0.2):
+                if duration > first_limit:
                     return f"Erste Antwort zu langsam ({duration * 1000:.0f} ms)"
                 if (first - last) * sign < 0 or v1 * sign < 0:
                     return f"Gegenrichtung bei erster Messung ({first}, Bewegung {v1})"
@@ -149,7 +150,7 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
             # Manual stop keeps its 650 ms overall budget. Account for the
             # extra age of a slower second sample in the distance check.
             latency = now - before_second
-            if latency > (0.2 if startup else 0.3):
+            if latency > second_limit:
                 return f"Zweite Antwort zu langsam ({(now - before_second) * 1000:.0f} ms)"
             if v2 * sign <= 0:
                 return f"Bewegungswert passt nicht zur Richtung ({v1} → {v2})"
