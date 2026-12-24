@@ -55,7 +55,7 @@ async def send(client, command):
 
 
 @asynccontextmanager
-async def connection(hass, data, *, retries, abort):
+async def connection(hass, data, *, retries, abort, connect_deadline=None):
     """Retry only the handshake. Never replay a command after a write."""
     for attempt in range(retries + 1):
         if abort.is_set():
@@ -70,7 +70,10 @@ async def connection(hass, data, *, retries, abort):
                 if name and not name.upper().startswith("BLE2LIN"):
                     raise LiftError("Gerätename stimmt nicht überein.")
                 client = None
-                async with asyncio.timeout(18):
+                until = asyncio.get_running_loop().time() + 18
+                if connect_deadline is not None:
+                    until = min(until, connect_deadline)
+                async with asyncio.timeout_at(until):
                     target_device = device.ble_device
                     client = await establish_connection(
                         BleakClient, target_device, target_device.address,
@@ -143,7 +146,10 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
             now = clock()
             if now >= deadline:
                 return "Zeitfenster bei zweiter Messung abgelaufen"
-            if now - before_second > 0.2:
+            # Manual stop keeps its 650 ms overall budget. Account for the
+            # extra age of a slower second sample in the distance check.
+            latency = now - before_second
+            if latency > (0.2 if startup else 0.3):
                 return f"Zweite Antwort zu langsam ({(now - before_second) * 1000:.0f} ms)"
             if v2 * sign <= 0:
                 return f"Bewegungswert passt nicht zur Richtung ({v1} → {v2})"
@@ -159,7 +165,7 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
                 return f"Ungeeigneter Messabstand ({gap * 1000:.0f} ms)"
             if remaining <= 0.15 * (high - low):
                 return f"Zu nah an der Endlage (Restweg {remaining} Rohwerteinheiten)"
-            if remaining * gap <= 1.5 * delta:
+            if remaining * gap <= (1.5 + max(0.0, latency - 0.2)) * delta:
                 return f"Zu wenig geschätzte Restzeit ({remaining * gap / delta:.2f} s)"
             if not enabled():
                 return "Prüfung abgebrochen"

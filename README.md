@@ -1,6 +1,12 @@
-# LINAK BLE TV-Lift · 1.3.4
+# LINAK BLE TV-Lift · 1.3.5
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.3.5
+
+- Beim manuellen Stopp einer überwachten Fahrt darf die zweite Positionsantwort bis zu 300 ms dauern. Die erste bleibt auf 200 ms und die gesamte Entscheidung auf 650 ms begrenzt. Bei einer zweiten Antwort über 200 ms wird die zusätzliche Verzögerung als weitere Zeitreserve für den Restweg berücksichtigt. Richtung, Bewegungswerte, Fortschritt und Abstand zur Endlage müssen weiterhin passen. Die Grenzen des automatischen Richtungstests bleiben unverändert.
+- Ein separater Stopp ohne laufenden Fahrauftrag darf höchstens zwei Sekunden für Verbindungsaufbau und Authentifizierung benötigen. Nach Ablauf wird kein Befehl mehr gesendet. Das Freigeben der Verbindung kann zusätzliche Zeit kosten. Der separate Stopp verwendet weiterhin nur `ff00`, dessen Wirkung an diesem Lift unsicher ist. `idle` und `ready` beschreiben den Zustand der Integration und bestätigen keinen mechanischen Stillstand.
+- Nach einem fehlgeschlagenen Stopp kann der Lift bis zur Endlage fahren. Erst nach überprüftem Stillstand mit „LINAK Position authentifiziert lesen“ den Zustand aktualisieren. Keine neue Fahrt zur Statusabfrage auslösen.
 
 ## Änderungen in 1.3.4
 
@@ -91,4 +97,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.4 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.5 aus.

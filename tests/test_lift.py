@@ -506,3 +506,74 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.runtime.busy = False
         self.lift.set_phase("idle")
         self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+
+    async def test_manual_stop_269ms_second_response(self):
+        self.enable_pulse("drive")
+        frames = iter([2670, 2670, 2200, 2140, 2100, 2100])
+
+        async def read(*args):
+            position = next(frames)
+            if position == 2200:
+                await real_sleep(0.14)
+            if position == 2140:
+                await real_sleep(0.269)
+            return self.moving(position, -1632 if position in (2200, 2140) else 0)
+
+        async def request(*args, **kwargs):
+            if self.client.write_gatt_char.await_count == 1:
+                await self.lift.async_stop_cover()
+
+        self.client.read_gatt_char.side_effect = read
+        self.client.write_gatt_char.side_effect = request
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600", "4600"])
+        self.assertEqual(self.lift.stop_result, "stationary_between")
+
+    async def test_second_response_limits(self):
+        self.enable_pulse("drive")
+        for startup, delay, requested_age, reason in [
+            (False, 0.335, 0, "Zweite Antwort zu langsam"),
+            (True, 0.269, 0, "Zweite Antwort zu langsam"),
+            (False, 0.269, 0.36, "Zeitüberschreitung"),
+        ]:
+            async def read(*args):
+                if self.client.read_gatt_char.await_count == 1:
+                    return self.moving(2200, -1632)
+                await real_sleep(delay)
+                return self.moving(2140, -1632)
+            self.client.read_gatt_char.reset_mock()
+            self.client.read_gatt_char.side_effect = read
+            result = await motor.pulse_block_reason(
+                self.client, self.lift.options, 2670, -1,
+                asyncio.get_running_loop().time() - requested_age, lambda: True, startup=startup)
+            self.assertIn(reason, result)
+        self.assertFalse(self.writes())
+
+    async def test_standalone_stop_expiry_frees_adapter(self):
+        self.enable_pulse("drive")
+        async def delayed():
+            await real_sleep(0.25)
+        self.client.connect.side_effect = delayed
+        with patch.object(cover, "STANDALONE_CONNECT_SECONDS", 0.05):
+            with self.assertRaisesRegex(HAError, "Kein Stopp gesendet"):
+                await self.lift.async_stop_cover()
+        self.assertFalse(self.writes())
+        self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+        self.assertFalse(self.runtime.busy)
+        self.client.connect.side_effect = None
+        self.inputs(40, 40, 2670, 2670, 2670, 2670)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700"])
+
+    async def test_late_standalone_pair_must_not_send(self):
+        async def late_pair():
+            try:
+                await real_sleep(0.2)
+            except asyncio.CancelledError:
+                return True
+        self.client.pair.side_effect = late_pair
+        with patch.object(cover, "STANDALONE_CONNECT_SECONDS", 0.05):
+            with self.assertRaisesRegex(HAError, "Kein Stopp gesendet"):
+                await self.lift.async_stop_cover()
+        self.assertFalse(self.writes())
+        self.client.disconnect.assert_awaited_once()

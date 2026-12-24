@@ -11,6 +11,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from .motor import LiftError, STOP, confirm_stillness, connection, endpoint, move, sample, send
 
 PARALLEL_UPDATES = 0
+STANDALONE_CONNECT_SECONDS = 2.0
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -186,11 +187,13 @@ class Lift(CoverEntity):
         if driving:
             self._report_stop(None)
         deadline = monotonic() + 8
+        stop_deadline = (asyncio.get_running_loop().time() + STANDALONE_CONNECT_SECONDS
+                         if action == "stop" else None)
         try:
             self.set_phase("connecting")
             async with connection(self.hass, self.entry.data,
                                   retries=2 if action == "read" else int(driving),
-                                  abort=self.abort) as client:
+                                  abort=self.abort, connect_deadline=stop_deadline) as client:
                 if driving:
                     self.set_phase("checking_position")
                     await move(client, self.options, action == "open",
@@ -200,6 +203,8 @@ class Lift(CoverEntity):
                                report=self._report_stop, phase=self.set_phase)
                 else:
                     if action == "stop":
+                        if asyncio.get_running_loop().time() >= stop_deadline:
+                            raise TimeoutError
                         self.set_phase("standalone_stop")
                         await send(client, STOP)
                         value, speed = await confirm_stillness(client), 0
@@ -211,6 +216,13 @@ class Lift(CoverEntity):
             self._record(None)
             raise
         except Exception as exc:
+            if action == "stop" and self.phase == "connecting" and isinstance(exc, TimeoutError):
+                self._event("standalone stop expired before send")
+                self._record(None)
+                raise HomeAssistantError(
+                    "LINAK: Verbindungszeit für separaten Stopp abgelaufen. "
+                    "Kein Stopp gesendet. Lift vor Ort prüfen."
+                ) from exc
             self._event(f"{self.phase} failed: {type(exc).__name__}")
             self._record(None)
             raise HomeAssistantError(f"LINAK: {exc or type(exc).__name__}") from exc
