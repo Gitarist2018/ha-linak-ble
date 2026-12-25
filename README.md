@@ -1,6 +1,10 @@
-# LINAK BLE TV-Lift · 1.4.7
+# LINAK BLE TV-Lift · 1.4.8
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.8
+
+Die versuchsweise Cache-Anforderung aus 1.4.7 wird zurückgenommen. Alle Verbindungsversuche erfolgen wieder ohne GATT-Service-Cache wie in 1.4.6. Im Direktmodus enthält das Befehlsprotokoll jetzt zusätzlich den Verbindungsversuch mit zuletzt bekanntem RSSI (falls verfügbar), die Dauer des GATT-Verbindungsaufbaus sowie die Dauer der Authentifizierung oder die jeweilige Fehlerphase. Fahrbefehle, Zeitgrenzen, Abfragen und Nachlauf bleiben unverändert. Kein Firmware-Update erforderlich.
 
 ## Änderungen in 1.4.7
 
@@ -185,4 +189,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.7 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.8 aus.

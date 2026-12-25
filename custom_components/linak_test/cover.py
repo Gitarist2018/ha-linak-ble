@@ -163,11 +163,11 @@ class Lift(CoverEntity):
             self.idle.set()
             self.set_phase("idle")
 
-    def _connect(self, abort, *, deadline=None, stop=False, use_services_cache=False):
+    def _connect(self, abort, *, deadline=None, stop=False):
         return connection(
             self.hass, self.entry.data, retries=0 if stop else CONNECTION_RETRIES,
             abort=abort, connect_deadline=deadline,
-            use_services_cache=use_services_cache,
+            report=self._event if self.mode == "direct" else None,
         )
 
     @asynccontextmanager
@@ -195,7 +195,6 @@ class Lift(CoverEntity):
                 self.set_phase("connecting")
                 client = await stack.enter_async_context(self._connect(
                     abort, deadline=deadline, stop=action == "stop",
-                    use_services_cache=self.mode == "direct" and driving,
                 ))
                 if self.mode == "direct" and driving and not abort.is_set() and not self.removing:
                     # Confirm the newly authenticated GATT link with one read.

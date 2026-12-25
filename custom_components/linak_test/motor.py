@@ -56,9 +56,10 @@ async def send(client, command):
 
 @asynccontextmanager
 async def connection(hass, data, *, retries, abort, connect_deadline=None,
-                     use_services_cache=False):
+                     report=None):
     """Retry only the handshake. Never replay a command after a write."""
     clock = asyncio.get_running_loop().time
+    report = report or (lambda message: None)
     for attempt in range(retries + 1):
         if connect_deadline is not None and clock() >= connect_deadline:
             raise TimeoutError
@@ -66,6 +67,10 @@ async def connection(hass, data, *, retries, abort, connect_deadline=None,
             raise LiftError("Auftrag abgebrochen.")
         device = selected_device(hass, data["address"], data["source"])
         client = None
+        attempt_started = clock()
+        stage = "device selection"
+        report(f"connect attempt {attempt + 1}/{retries + 1} · RSSI "
+               f"{getattr(device.advertisement, 'rssi', 'unknown') if device else 'unavailable'}")
         try:
             try:
                 if device is None:
@@ -79,23 +84,32 @@ async def connection(hass, data, *, retries, abort, connect_deadline=None,
                     until = min(until, connect_deadline)
                 async with asyncio.timeout_at(until):
                     target_device = device.ble_device
+                    stage = "GATT connect"
+                    started = clock()
                     client = await establish_connection(
                         BleakClient, target_device, target_device.address,
-                        max_attempts=1, use_services_cache=use_services_cache and attempt == 0,
+                        max_attempts=1, use_services_cache=False,
                     )
+                    report(f"GATT connected · {round((clock() - started) * 1000)} ms")
                     if clock() >= until:
                         raise TimeoutError
+                    stage = "service validation"
                     if not any(s.uuid.lower() == SERVICE for s in client.services):
                         raise LiftError("LINAK-Dienst fehlt.")
+                    stage = "authentication"
+                    started = clock()
                     if await client.pair() is False:
                         raise LiftError("Authentifizierung abgelehnt.")
+                    report(f"authenticated · {round((clock() - started) * 1000)} ms")
                     if clock() >= until:
                         raise TimeoutError
-            except LiftError:
+            except LiftError as exc:
+                report(f"{stage} failed · {type(exc).__name__} · {round((clock() - attempt_started) * 1000)} ms")
                 # A rejected identity, service or authentication is not a transport retry.
                 if device is not None or attempt == retries:
                     raise
-            except Exception:
+            except Exception as exc:
+                report(f"{stage} failed · {type(exc).__name__} · {round((clock() - attempt_started) * 1000)} ms")
                 if connect_deadline is not None and clock() >= connect_deadline:
                     raise TimeoutError
                 if attempt == retries:

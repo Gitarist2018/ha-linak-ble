@@ -36,7 +36,7 @@ class FakeSensorEntity(FakeCoverEntity):
 
 
 async def fake_establish(factory, device, name, *, max_attempts, use_services_cache):
-    assert name == device.address and max_attempts == 1 and isinstance(use_services_cache, bool)
+    assert name == device.address and max_attempts == 1 and not use_services_cache
     client = factory(device)
     try:
         await client.connect()
@@ -1135,25 +1135,28 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.enable_hold()
         self.client.read_gatt_char.return_value = struct.pack("<Hh", 2670, 0)
 
-    async def test_direct_requests_cached_services_only_on_first_connect(self):
+    async def test_direct_requests_uncached_services(self):
         self.enable_direct()
         await self.lift.async_open_cover()
         await self.lift.async_close_cover()
         self.assertEqual(self.writes(), ["4600", "4700"])
         motor.establish_connection.assert_awaited_once()
-        self.assertTrue(motor.establish_connection.await_args.kwargs["use_services_cache"])
+        self.assertFalse(motor.establish_connection.await_args.kwargs["use_services_cache"])
+        self.assertTrue(any("GATT connected" in e for e in self.lift.events))
+        self.assertTrue(any("authenticated" in e for e in self.lift.events))
         self.client.read_gatt_char.assert_awaited_once()
 
-    async def test_direct_cache_connect_failure_retries_without_cache(self):
+    async def test_direct_connect_failure_retries_without_cache(self):
         self.enable_direct()
         self.client.connect.side_effect = [TimeoutError(), None]
         await self.lift.async_open_cover()
         self.assertEqual([call.kwargs["use_services_cache"] for call in
-                          motor.establish_connection.await_args_list], [True, False])
+                          motor.establish_connection.await_args_list], [False, False])
+        self.assertTrue(any("GATT connect failed · TimeoutError" in e for e in self.lift.events))
         self.assertEqual(self.writes(), ["4600"])
         self.client.read_gatt_char.assert_awaited_once()
 
-    async def test_direct_cache_does_not_bypass_service_validation(self):
+    async def test_direct_checks_required_service(self):
         self.enable_direct()
         self.client.services = []
         with self.assertRaisesRegex(HAError, "LINAK-Dienst fehlt"):
@@ -1162,6 +1165,15 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.client.pair.assert_not_awaited()
         self.client.read_gatt_char.assert_not_awaited()
         self.client.disconnect.assert_awaited_once()
+
+    async def test_direct_logs_authentication_failure_without_write(self):
+        self.enable_direct()
+        self.client.pair.return_value = False
+        with self.assertRaisesRegex(HAError, "abgelehnt"):
+            await self.lift.async_open_cover()
+        self.assertTrue(any("authentication failed · LiftError" in e for e in self.lift.events))
+        self.assertFalse(self.writes())
+        self.client.connect.assert_awaited_once()
 
     async def test_direct_diagnostic_connect_remains_uncached(self):
         self.enable_direct()

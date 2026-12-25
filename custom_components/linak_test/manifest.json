@@ -1,7 +1,7 @@
 {
   "domain":"linak_test",
   "name":"LINAK Verbindungstest",
-  "version":"1.4.7",
+  "version":"1.4.8",
   "config_flow":true,
   "dependencies":["bluetooth","persistent_notification"],
   "documentation":"https://github.com/Gitarist2018/ha-linak-ble",
