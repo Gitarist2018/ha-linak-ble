@@ -36,7 +36,7 @@ class FakeSensorEntity(FakeCoverEntity):
 
 
 async def fake_establish(factory, device, name, *, max_attempts, use_services_cache):
-    assert name == device.address and max_attempts == 1 and not use_services_cache
+    assert name == device.address and max_attempts == 1 and isinstance(use_services_cache, bool)
     client = factory(device)
     try:
         await client.connect()
@@ -76,6 +76,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         for obj, attr, mock in [
             (motor, "selected_device", Mock(return_value=target)),
             (motor, "BleakClient", Mock(return_value=self.client)),
+            (motor, "establish_connection", AsyncMock(side_effect=fake_establish)),
             (motor, "monotonic", Mock(side_effect=[monotonic() + 0.6*i for i in range(80)])),
             (motor, "pause", AsyncMock()), (motor.asyncio, "sleep", AsyncMock())
         ]:
@@ -1133,6 +1134,40 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.lift.hass = None
         self.enable_hold()
         self.client.read_gatt_char.return_value = struct.pack("<Hh", 2670, 0)
+
+    async def test_direct_requests_cached_services_only_on_first_connect(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        motor.establish_connection.assert_awaited_once()
+        self.assertTrue(motor.establish_connection.await_args.kwargs["use_services_cache"])
+        self.client.read_gatt_char.assert_awaited_once()
+
+    async def test_direct_cache_connect_failure_retries_without_cache(self):
+        self.enable_direct()
+        self.client.connect.side_effect = [TimeoutError(), None]
+        await self.lift.async_open_cover()
+        self.assertEqual([call.kwargs["use_services_cache"] for call in
+                          motor.establish_connection.await_args_list], [True, False])
+        self.assertEqual(self.writes(), ["4600"])
+        self.client.read_gatt_char.assert_awaited_once()
+
+    async def test_direct_cache_does_not_bypass_service_validation(self):
+        self.enable_direct()
+        self.client.services = []
+        with self.assertRaisesRegex(HAError, "LINAK-Dienst fehlt"):
+            await self.lift.async_open_cover()
+        self.assertFalse(self.writes())
+        self.client.pair.assert_not_awaited()
+        self.client.read_gatt_char.assert_not_awaited()
+        self.client.disconnect.assert_awaited_once()
+
+    async def test_direct_diagnostic_connect_remains_uncached(self):
+        self.enable_direct()
+        await self.lift.diagnostic_read()
+        self.assertFalse(motor.establish_connection.await_args.kwargs["use_services_cache"])
+        self.assertFalse(self.writes())
 
     async def test_direct_primes_once_and_sends_one_pulse_per_button(self):
         self.enable_direct()

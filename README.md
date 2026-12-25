@@ -1,6 +1,10 @@
-# LINAK BLE TV-Lift · 1.4.6
+# LINAK BLE TV-Lift · 1.4.7
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.7
+
+Beim ersten Verbindungsversuch für einen Richtungsimpuls im Direktmodus darf der Bluetooth-Client vorhandene GATT-Dienstinformationen aus dem Cache nutzen. Falls kein verwendbarer Cache zur Verfügung steht, ermittelt der Client die Dienste regulär. Bei einem wiederholbaren Verbindungsfehler verwendet der bereits vorgesehene weitere Verbindungsversuch den Cache nicht. Dienstprüfung, Authentifizierung und vorbereitende Positionsabfrage bleiben obligatorisch. Diagnosen und andere Betriebsarten bleiben unverändert ohne Cache-Anforderung. Startfrist, Nachlauf, Fahrimpulse und Positionssensor bleiben unverändert. Kein Eingriff in die ESPHome-Firmware oder MTU-Aushandlung; die Auswirkung auf die Verbindungsqualität muss praktisch ermittelt werden. In den ESPHome-Logs kann bei genutztem Cache `Connecting v3 with cache` erscheinen.
 
 ## Änderungen in 1.4.6
 
@@ -181,4 +185,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.6 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.7 aus.

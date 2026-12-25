@@ -55,7 +55,8 @@ async def send(client, command):
 
 
 @asynccontextmanager
-async def connection(hass, data, *, retries, abort, connect_deadline=None):
+async def connection(hass, data, *, retries, abort, connect_deadline=None,
+                     use_services_cache=False):
     """Retry only the handshake. Never replay a command after a write."""
     clock = asyncio.get_running_loop().time
     for attempt in range(retries + 1):
@@ -80,7 +81,7 @@ async def connection(hass, data, *, retries, abort, connect_deadline=None):
                     target_device = device.ble_device
                     client = await establish_connection(
                         BleakClient, target_device, target_device.address,
-                        max_attempts=1, use_services_cache=False,
+                        max_attempts=1, use_services_cache=use_services_cache and attempt == 0,
                     )
                     if clock() >= until:
                         raise TimeoutError
