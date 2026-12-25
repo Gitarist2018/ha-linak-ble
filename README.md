@@ -1,6 +1,10 @@
-# LINAK BLE TV-Lift · 1.4.8
+# LINAK BLE TV-Lift · 1.4.9
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.9
+
+Der Bluetooth-Proxy lässt sich in den Optionen (Zahnrad) wechseln. Die Auswahl zeigt verbindungsfähige Adapter, die den vorhandenen LINAK empfangen, samt zuletzt gemessenem RSSI. Der bisherige Adapter bleibt auch bei fehlendem Empfang auswählbar. Bei einem Proxywechsel während einer laufenden Aktion oder gehaltenen Verbindung wird die Änderung abgelehnt; erst nach Stillstand und Trennung wechseln. Nach dem Speichern wird der Eintrag neu geladen und die Position wie bisher einmalig gelesen. Empfängeradresse, Eintrags-ID, Entitäten, Kalibrierung und gespeicherte Ruheposition bleiben erhalten. Diagnose und Fahrbefehle nutzen denselben gewählten Proxy. Ein neuer Adapter kann eine erneute Bluetooth-Kopplung benötigen. Keine automatische Umschaltung und kein Fahrimpuls beim Wechsel.
 
 ## Änderungen in 1.4.8
 
@@ -185,8 +189,8 @@ Liefert ein Adapter keine Rohdaten, muss die zusammengeführte Serviceanzeige vo
 
 Ein Treffer belegt die Ankündigung eines Dienstes. Ob sich das Gerät verbinden oder steuern lässt, ist eine eigene Frage. Bei Erfolg enthält die Benachrichtigung die vom Bluetooth-Client gemeldeten GATT-Dienste, Merkmale und Zugriffsarten. Ein Cache kann beteiligt sein. Die beiden bisherigen Verbindungstests lesen keine Positionswerte aus. Bei Fehlern werden Fehlertyp, verfügbare Meldung und Dauer angezeigt. Vor öffentlicher Weitergabe Geräteadressen entfernen.
 
-Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder nächsten Test erhalten. Zum Wechsel des Adapters den Integrationseintrag entfernen und neu anlegen. Zum Deinstallieren anschließend in HACS entfernen oder den manuell kopierten Ordner löschen und Home Assistant neu starten.
+Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder nächsten Test erhalten. Ab 1.4.9 den Adapter in den Optionen (Zahnrad) wechseln; den Integrationseintrag nicht löschen. Zum Deinstallieren anschließend in HACS entfernen oder den manuell kopierten Ordner löschen und Home Assistant neu starten.
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.8 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.9 aus.

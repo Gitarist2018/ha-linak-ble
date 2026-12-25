@@ -92,6 +92,17 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
     def writes(self):
         return [c.args[1].hex() for c in self.client.write_gatt_char.await_args_list]
 
+    async def test_proxy_option_routes_connection_and_keeps_identity(self):
+        self.entry.options["source"] = "apollo"
+        entity = cover.Lift(self.entry)
+        entity.hass = None
+        self.assertEqual(entity._attr_unique_id, self.lift._attr_unique_id)
+        self.assertEqual(entity._attr_extra_state_attributes["proxy"], "apollo")
+        self.assertEqual(self.lift.route["source"], "proxy")
+        self.inputs(2670,2670,800,41,40,40,40,40)
+        await entity.async_open_cover()
+        motor.selected_device.assert_called_with(None, "lift", "apollo")
+
     async def test_open(self):
         self.inputs(2670,2670,800,41,40,40,40,40)
         await self.lift.async_open_cover()

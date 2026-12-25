@@ -9,6 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
+from . import selected_route
 from .motor import (DECREASE, INCREASE, LiftError, STOP, confirm_stillness,
                     connection, endpoint, move, sample, send)
 
@@ -43,6 +44,7 @@ class Lift(CoverEntity):
         self.entity_id = "cover.maennertraum"
         self._attr_unique_id = entry.entry_id + "_lift"
         self.options = entry.options
+        self.route = selected_route(entry)
         self.mode = self.options.get("mode", "read")
         self._attr_supported_features = CoverEntityFeature(0)
         if self.mode in ("test", "drive"):
@@ -75,7 +77,7 @@ class Lift(CoverEntity):
         self.events = []
         self.phase = "idle"
         self._attr_extra_state_attributes = {"mode": self.mode, "phase": "idle",
-                                             "ready": self.mode != "read"}
+                                             "ready": self.mode != "read", "proxy": self.route["source"]}
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -165,7 +167,7 @@ class Lift(CoverEntity):
 
     def _connect(self, abort, *, deadline=None, stop=False):
         return connection(
-            self.hass, self.entry.data, retries=0 if stop else CONNECTION_RETRIES,
+            self.hass, self.route, retries=0 if stop else CONNECTION_RETRIES,
             abort=abort, connect_deadline=deadline,
             report=self._event if self.mode == "direct" else None,
         )

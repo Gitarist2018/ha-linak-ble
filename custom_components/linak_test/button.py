@@ -6,6 +6,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.components.button import ButtonEntity
 
+from . import selected_route
 from .pairing import pair_and_check
 from .probe import probe
 
@@ -27,6 +28,7 @@ class Session:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
+        self.route = selected_route(entry)
         self.task = None
 
     def notify(self, message):
@@ -67,7 +69,7 @@ class Session:
             if action != "position":
                 if lift := getattr(self.entry.runtime_data, "lift", None):
                     await lift.release_session()
-            data = self.entry.data
+            data = self.route
             if action == "position" and self.entry.runtime_data.lift is not None:
                 lift = self.entry.runtime_data.lift
                 result = await lift.diagnostic_read()

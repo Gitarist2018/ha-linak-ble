@@ -7,7 +7,7 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.components import bluetooth
 from homeassistant.helpers import selector
-from . import DOMAIN
+from . import DOMAIN, selected_route
 
 class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
@@ -53,15 +53,41 @@ class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class LiftOptions(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         errors = {}
+        route = selected_route(self.config_entry)
+        current = route["source"]
+        choices = {}
+        for dev in bluetooth.async_scanner_devices_by_address(
+            self.hass, route["address"], connectable=True
+        ):
+            source = dev.scanner.source
+            choices[source] = f"{dev.scanner.name} ({source}) · {dev.advertisement.rssi} dBm"
+        # Always permit keeping the configured route, including when it is offline.
+        choices.setdefault(current, current)
         if user_input is not None:
-            if 0 < user_input["interval"] < 60:
+            requested = user_input.get("source", current)
+            runtime = getattr(self.config_entry, "runtime_data", None)
+            lift = getattr(runtime, "lift", None)
+            if requested not in choices:
+                errors["source"] = "proxy_not_seen"
+            elif requested != current and (
+                getattr(runtime, "busy", False) or getattr(lift, "session_held", False)
+            ):
+                errors["base"] = "proxy_busy"
+            elif 0 < user_input["interval"] < 60:
                 errors["interval"] = "too_short"
             elif abs(user_input["opened"] - user_input["closed"]) <= 2 * user_input["tolerance"]:
                 errors["base"] = "overlap"
             else:
-                return self.async_create_entry(title="", data=user_input)
+                return self.async_create_entry(title="", data={
+                    **self.config_entry.options, **user_input, "source": requested
+                })
         opts = user_input or self.config_entry.options
+        selected = opts.get("source", current)
         schema = {
+            vol.Required("source", default=selected if selected in choices else current):
+                selector.SelectSelector({
+                    "options": [{"value": key, "label": val} for key, val in choices.items()]
+                }),
             vol.Required("mode", default=opts.get("mode", "read")):
                 selector.SelectSelector({"options": ["read", "test", "drive", "direct"], "translation_key": "mode"}),
             vol.Required("pulse_stop", default=opts.get("pulse_stop", False)): bool,

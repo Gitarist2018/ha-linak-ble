@@ -86,7 +86,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.client.disconnect.assert_awaited_once()
 
     async def test_cancel_and_duplicate(self):
-        entry = NS(runtime_data=NS(busy=False), entry_id="fake", data={"address":"receiver", "source":"chosen"},
+        entry = NS(runtime_data=NS(busy=False), entry_id="fake", data={"address":"receiver", "source":"chosen"}, options={},
                    async_create_background_task=lambda hass, coro, name: asyncio.create_task(coro))
         session = button.Session(None, entry)
         self.scan.return_value = [sighting()]
@@ -106,7 +106,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         lift = NS(session_held=True, set_phase=Mock(), release_session=AsyncMock(),
                   diagnostic_read=AsyncMock(return_value="Position bereit"))
         entry = NS(runtime_data=NS(busy=False, lift=lift), entry_id="fake",
-                   data={"address":"receiver", "source":"chosen"},
+                   data={"address":"receiver", "source":"chosen"}, options={},
                    async_create_background_task=lambda hass, coro, name: asyncio.create_task(coro))
         session = button.Session(None, entry)
         await session.press("position")
@@ -115,6 +115,21 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         lift.release_session.assert_not_awaited()
         self.assertFalse(entry.runtime_data.busy)
         lift.set_phase.assert_called_with("standby")
+
+    async def test_diagnostics_use_new_proxy(self):
+        entry = NS(runtime_data=NS(busy=False, lift=None), entry_id="fake",
+                   data={"address":"receiver", "source":"chosen"}, options={"source":"apollo"},
+                   async_create_background_task=lambda hass, coro, name: asyncio.create_task(coro))
+        session = button.Session(None, entry)
+        with patch.object(button, "probe", AsyncMock(return_value="OK")) as probe:
+            await session.press("test")
+            await session.task
+            probe.assert_awaited_once_with(None, "receiver", "apollo", automatic=False,
+                                          notify=session.notify)
+        with patch.object(button, "pair_and_check", AsyncMock(return_value="OK")) as pair:
+            await session.press("pair")
+            await session.task
+            pair.assert_awaited_once_with(None, "receiver", "apollo", session.notify)
 
     async def test_cancel_during_connect(self):
         gate = asyncio.Event()

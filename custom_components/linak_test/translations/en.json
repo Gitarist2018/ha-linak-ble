@@ -18,6 +18,7 @@
         "title": "TV-Lift",
         "description": "Supervise with clear travel and independent stop control. The direction test starts the stop check after 0.4 s. Pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Bluetooth is not an emergency stop. Interval 0 disables polling. Direct button control reads position once on a new connection to verify the link, then sends one direction pulse per press and holds the link for 45 s. The position value does not determine the pulse. Position is read afterwards. Separate stop is disabled in this mode.",
         "data": {
+          "source": "Bluetooth proxy",
           "mode": "Mode",
           "pulse_stop": "Experimental pulse stop",
           "opened": "Open raw value",
@@ -30,7 +31,9 @@
     },
     "error": {
       "overlap": "Endpoint ranges must not overlap.",
-      "too_short": "Use zero or at least 60 seconds."
+      "too_short": "Use zero or at least 60 seconds.",
+      "proxy_not_seen": "The selected proxy is not currently receiving the LINAK. Please select again.",
+      "proxy_busy": "Wait until the lift is stationary and the Bluetooth connection has been released."
     }
   },
   "selector": {
