@@ -15,6 +15,7 @@ from .motor import (DECREASE, INCREASE, LiftError, STOP, confirm_stillness,
 PARALLEL_UPDATES = 0
 STANDALONE_CONNECT_SECONDS = 2.0
 DRIVE_START_SECONDS = 4.0
+DIRECT_START_SECONDS = 8.0
 PREPARE_SECONDS = 12.0
 CONNECTION_RETRIES = 2
 DIRECT_HOLD_SECONDS = 45.0
@@ -447,7 +448,7 @@ class Lift(CoverEntity):
         runtime = self.entry.runtime_data
         clock = asyncio.get_running_loop().time
         received = clock()
-        deadline = received + DRIVE_START_SECONDS
+        deadline = received + DIRECT_START_SECONDS
         self._event(f"direct {action} received ({self.phase})")
         if self.removing or self._direct_pending or (runtime.busy and not self._direct_reading):
             self._event("direct command rejected: busy")

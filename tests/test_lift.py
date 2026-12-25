@@ -1194,19 +1194,38 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.client.read_gatt_char.side_effect = hold
         reader = asyncio.create_task(self.lift._direct_read(self.lift._held))
         await entered.wait()
-        with patch.object(cover, "DRIVE_START_SECONDS", 0.05):
+        with patch.object(cover, "DIRECT_START_SECONDS", 0.05):
             with self.assertRaisesRegex(HAError, "Kein Impuls"):
                 await self.lift.async_open_cover()
         gate.set()
         await reader
         self.assertEqual(self.writes(), ["4600"])
 
+    async def test_direct_cold_connection_can_use_extended_start_window(self):
+        self.enable_direct()
+        self.assertEqual(cover.DIRECT_START_SECONDS, 8.0)
+        self.assertEqual(cover.DRIVE_START_SECONDS, 4.0)
+        async def slower_handshake():
+            await real_sleep(0.10)
+        self.client.connect.side_effect = slower_handshake
+        # Scaled deadlines: the former window expires, the new one still permits one write.
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.06), patch.object(
+                cover, "DIRECT_START_SECONDS", 0.24):
+            await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600"])
+        self.client.read_gatt_char.assert_not_awaited()
+        self.client.connect.assert_awaited_once()
+        self.assertTrue(self.lift.session_held)
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600", "4600"])
+        self.client.connect.assert_awaited_once()
+
     async def test_direct_late_connect_only_prepares(self):
         self.enable_direct()
         async def late():
             await real_sleep(0.08)
         self.client.connect.side_effect = late
-        with patch.object(cover, "DRIVE_START_SECONDS", 0.04):
+        with patch.object(cover, "DIRECT_START_SECONDS", 0.04):
             with self.assertRaisesRegex(HAError, "Kein Impuls"):
                 await self.lift.async_close_cover()
         self.assertFalse(self.writes())
