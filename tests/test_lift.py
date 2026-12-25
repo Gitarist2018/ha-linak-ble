@@ -27,6 +27,14 @@ class FakeCoverEntity:
         pass
 
 
+class FakeSensorEntity(FakeCoverEntity):
+    def async_write_ha_state(self):
+        pass
+
+    def async_on_remove(self, callback):
+        self.remove_callback = callback
+
+
 async def fake_establish(factory, device, name, *, max_attempts, use_services_cache):
     assert name == device.address and max_attempts == 1 and not use_services_cache
     client = factory(device)
@@ -42,12 +50,15 @@ modules = {
     "bleak_retry_connector": NS(establish_connection=fake_establish),
     "bleak": NS(BleakClient=Mock()),
     "homeassistant.components": NS(bluetooth=Mock()),
+    "homeassistant.components.sensor": NS(SensorEntity=FakeSensorEntity, SensorDeviceClass=NS(ENUM="enum")),
     "homeassistant.components.cover": NS(CoverEntity=FakeCoverEntity, CoverEntityFeature=Feature),
     "homeassistant.exceptions": NS(HomeAssistantError=HAError),
     "homeassistant.helpers.event": NS(async_track_time_interval=Mock()),
+    "homeassistant.helpers.storage": NS(Store=Mock(side_effect=lambda *a, **k: NS(
+        async_load=AsyncMock(return_value=None), async_delay_save=Mock(), async_save=AsyncMock()))),
 }
 with patch.dict(sys.modules, modules):
-    from custom_components.linak_test import motor, cover
+    from custom_components.linak_test import motor, cover, sensor
 
 
 class LiftTests(unittest.IsolatedAsyncioTestCase):
@@ -1263,3 +1274,122 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.runtime.busy)
         await self.lift.async_open_cover()
         self.assertEqual(self.writes(), ["4600", "4600"])
+
+    async def test_persist_rest_positions_only_and_debounce_equal_raw(self):
+        await self.lift._restore_position()
+        store = self.lift._position_store
+        self.lift._record(2670, speed=0)
+        self.assertEqual(store.async_delay_save.call_count, 1)
+        first = store.async_delay_save.call_args.args[0]()
+        self.assertEqual(first["raw"], 2670)
+        self.lift._record(2670, speed=0)
+        self.lift._record(1200, "open", speed=-20)
+        self.lift._record(None)
+        self.lift._record(3500, speed=0)
+        self.assertEqual(store.async_delay_save.call_count, 1)
+        self.lift._record(40, speed=0)
+        self.assertEqual(store.async_delay_save.call_count, 2)
+        self.assertEqual(store.async_delay_save.call_args.args[0]()["raw"], 40)
+        await self.lift.shutdown()
+        self.assertEqual(store.async_save.await_args.args[0]["raw"], 40)
+        self.assertFalse(self.writes())
+
+    async def test_restart_restores_history_not_actual_position(self):
+        previous = {"raw": 1750, "measured_at": "2026-12-24T20:00:00+00:00"}
+        store = NS(async_load=AsyncMock(return_value=previous),
+                   async_delay_save=Mock(), async_save=AsyncMock())
+        with patch.object(cover, "Store", return_value=store) as factory:
+            await self.lift._restore_position()
+        factory.assert_called_once_with(None, 1, "linak_test.fake.position", atomic_writes=True)
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertEqual(attrs["last_known_position"], 35)
+        self.assertEqual(attrs["last_known_limit"], "between")
+        self.assertEqual(attrs["last_known_at"], previous["measured_at"])
+        self.assertTrue(attrs["last_known_restored"])
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertIsNone(self.lift._attr_is_closed)
+        self.inputs(TimeoutError())
+        await self.lift._initial_read()
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertEqual(attrs["last_known_position"], 35)
+        self.assertTrue(attrs["last_known_restored"])
+        store.async_delay_save.assert_not_called()
+        self.inputs(40)
+        await self.lift.diagnostic_read()
+        attrs = self.lift._attr_extra_state_attributes
+        self.assertEqual(attrs["last_known_position"], 100)
+        self.assertFalse(attrs["last_known_restored"])
+        self.assertEqual(store.async_delay_save.call_args.args[0]()["raw"], 40)
+
+    async def test_invalid_stored_position_ignored(self):
+        for data in ({"raw": 3000, "measured_at": "2026-12-24T20:00:00+00:00"},
+                     {"raw": 40, "measured_at": "bad"},
+                     {"raw": True, "measured_at": "2026-12-24T20:00:00+00:00"}):
+            store = NS(async_load=AsyncMock(return_value=data),
+                       async_delay_save=Mock(), async_save=AsyncMock())
+            with patch.object(cover, "Store", return_value=store):
+                await self.lift._restore_position()
+            self.assertEqual(self.lift.last_known, {})
+            self.assertIsNone(self.lift._attr_current_cover_position)
+
+    async def test_restore_does_not_save_unmeasured_position_on_shutdown(self):
+        store = NS(async_load=AsyncMock(return_value={
+            "raw": 40, "measured_at": "2026-12-24T20:00:00+00:00"}),
+            async_delay_save=Mock(), async_save=AsyncMock())
+        with patch.object(cover, "Store", return_value=store):
+            await self.lift._restore_position()
+        await self.lift.shutdown()
+        store.async_save.assert_not_awaited()
+        store.async_delay_save.assert_not_called()
+        self.assertFalse(self.writes())
+
+    async def test_storage_failure_does_not_interrupt_control(self):
+        await self.lift._restore_position()
+        self.lift._position_store.async_delay_save.side_effect = OSError("disk")
+        self.inputs(40, 40, 2670, 2670, 2670, 2670)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700"])
+        self.assertTrue(self.lift._attr_is_closed)
+
+    async def test_enum_sensor_tracks_three_rest_positions_and_preserves_history(self):
+        self.runtime.lift = self.lift
+        self.runtime.position_listeners = set()
+        entity = sensor.LiftPosition(self.entry)
+        entity.async_write_ha_state = Mock()
+        await entity.async_added_to_hass()
+        self.assertIsNone(entity.native_value)
+        self.assertEqual(entity._attr_options, ["open", "closed", "between"])
+        for raw, expected in [(40, "open"), (1300, "between"), (2670, "closed")]:
+            self.lift._record(raw, speed=0)
+            self.assertEqual(entity.native_value, expected)
+            self.assertTrue(entity.extra_state_attributes["current_confirmed"])
+        self.lift._record(2200, "open", speed=-1632)
+        self.assertEqual(entity.native_value, "closed")
+        self.assertFalse(entity.extra_state_attributes["current_confirmed"])
+        self.lift._record(None)
+        self.assertEqual(entity.native_value, "closed")
+        self.assertFalse(entity.extra_state_attributes["current_confirmed"])
+        self.assertGreater(entity.async_write_ha_state.call_count, 0)
+        entity.remove_callback()
+        self.assertFalse(self.runtime.position_listeners)
+
+    async def test_enum_sensor_restored_before_first_live_measurement(self):
+        self.runtime.lift = self.lift
+        self.runtime.position_listeners = set()
+        entity = sensor.LiftPosition(self.entry)
+        entity.async_write_ha_state = Mock()
+        await entity.async_added_to_hass()
+        store = NS(async_load=AsyncMock(return_value={
+            "raw": 1300, "measured_at": "2026-12-24T20:00:00+00:00"}),
+            async_delay_save=Mock(), async_save=AsyncMock())
+        with patch.object(cover, "Store", return_value=store):
+            await self.lift._restore_position()
+        self.assertEqual(entity.native_value, "between")
+        self.assertTrue(entity.extra_state_attributes["restored"])
+        self.assertFalse(entity.extra_state_attributes["current_confirmed"])
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        entity.async_write_ha_state.assert_called_once()
+        self.lift._record(1300, speed=0)
+        self.assertFalse(entity.extra_state_attributes["restored"])
+        self.assertTrue(entity.extra_state_attributes["current_confirmed"])
+        self.assertFalse(self.writes())

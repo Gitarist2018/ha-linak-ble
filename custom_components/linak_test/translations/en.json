@@ -42,5 +42,17 @@
         "direct": "Direct button control (experimental)"
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "position": {
+        "name": "TV lift position",
+        "state": {
+          "open": "Open",
+          "closed": "Closed",
+          "between": "Partially open"
+        }
+      }
+    }
   }
 }

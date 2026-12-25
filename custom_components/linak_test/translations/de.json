@@ -42,5 +42,17 @@
         "direct": "Direkte Tastensteuerung (experimentell)"
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "position": {
+        "name": "Männertraum Position",
+        "state": {
+          "open": "Geöffnet",
+          "closed": "Geschlossen",
+          "between": "Teilweise geöffnet"
+        }
+      }
+    }
   }
 }

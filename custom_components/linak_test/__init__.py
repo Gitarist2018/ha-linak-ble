@@ -2,11 +2,11 @@
 from types import SimpleNamespace
 
 DOMAIN = "linak_test"
-PLATFORMS = ["button", "cover"]
+PLATFORMS = ["button", "cover", "sensor"]
 
 
 async def async_setup_entry(hass, entry):
-    entry.runtime_data = SimpleNamespace(busy=False, lift=None)
+    entry.runtime_data = SimpleNamespace(busy=False, lift=None, position_listeners=set())
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

@@ -7,6 +7,7 @@ import logging
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 
 from .motor import (DECREASE, INCREASE, LiftError, STOP, confirm_stillness,
                     connection, endpoint, move, sample, send)
@@ -31,6 +32,7 @@ class Lift(CoverEntity):
     _attr_name = "Männertraum"
     _attr_should_poll = False
     _attr_is_closed = None
+    _attr_current_cover_position = None
     _attr_is_opening = False
     _attr_is_closing = False
     _attr_icon = "mdi:television"
@@ -65,6 +67,10 @@ class Lift(CoverEntity):
         self._direct_reading = False
         self._direct_pending = False
         self.last_known = {}
+        self.last_known_restored = False
+        self._position_store = None
+        self._stored_raw = None
+        self._fresh_position = False
         self.events = []
         self.phase = "idle"
         self._attr_extra_state_attributes = {"mode": self.mode, "phase": "idle",
@@ -72,6 +78,7 @@ class Lift(CoverEntity):
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
+        await self._restore_position()
         self._initial_task = self.entry.async_create_background_task(
             self.hass, self._initial_read(), "linak_initial_read")
         period = self.options.get("interval", 0)
@@ -99,7 +106,14 @@ class Lift(CoverEntity):
             self._initial_task.cancel()
             await asyncio.gather(self._initial_task, return_exceptions=True)
         await self.idle.wait()
-        await self.release_session()
+        try:
+            await self.release_session()
+        finally:
+            if self._position_store is not None and self._fresh_position:
+                try:
+                    await self._position_store.async_save(self._position_snapshot())
+                except Exception as exc:
+                    _LOGGER.warning("LINAK Positionsspeicherung nicht bestätigt: %s", exc)
 
     @property
     def session_held(self):
@@ -201,6 +215,7 @@ class Lift(CoverEntity):
         self._attr_extra_state_attributes = {
             **self._attr_extra_state_attributes,
             **self.last_known,
+            "last_known_restored": self.last_known_restored,
             "phase": self.phase,
             "session_held": self._held is not None,
             "ready": (not self.removing and not self.entry.runtime_data.busy
@@ -210,6 +225,16 @@ class Lift(CoverEntity):
         }
         if self.hass and not self.removing:
             self.async_write_ha_state()
+        self._notify_position_listeners()
+
+    def _notify_position_listeners(self):
+        if self.removing:
+            return
+        for listener in tuple(getattr(self.entry.runtime_data, "position_listeners", ())):
+            try:
+                listener()
+            except Exception:
+                _LOGGER.exception("LINAK Positionssensor konnte nicht aktualisiert werden")
 
     def _event(self, message):
         stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
@@ -222,17 +247,66 @@ class Lift(CoverEntity):
             self._event(phase)
         self._publish()
 
+    def _position_percent(self, value, state):
+        if state == "between":
+            opened = self.options.get("opened", 40)
+            closed = self.options.get("closed", 2670)
+            percent = round(100 * (value - closed) / (opened - closed))
+            return max(1, min(99, percent))
+        return {"open": 100, "closed": 0}.get(state)
+
+    async def _restore_position(self):
+        # Store only per-entry position data, and never restore a live state.
+        self._position_store = Store(
+            self.hass, 1, f"linak_test.{self.entry.entry_id}.position", atomic_writes=True)
+        try:
+            data = await self._position_store.async_load()
+            if data is None:
+                return
+            raw, stamp = data["raw"], data["measured_at"]
+            if type(raw) is not int or not isinstance(stamp, str):
+                raise ValueError("Ungültiges Positionsformat")
+            if datetime.fromisoformat(stamp).tzinfo is None:
+                raise ValueError("Messzeit ohne Zeitzone")
+            state = endpoint(raw, self.options)
+            percent = self._position_percent(raw, state)
+            self.last_known = {
+                "last_known_position": percent,
+                "last_known_raw": raw,
+                "last_known_limit": state,
+                "last_known_at": stamp,
+            }
+            self.last_known_restored = True
+            self._attr_extra_state_attributes.update(
+                self.last_known, last_known_restored=True)
+            self._notify_position_listeners()
+        except Exception as exc:
+            _LOGGER.warning("LINAK Gespeicherte Position nicht verwendbar: %s", exc)
+
+    def _position_snapshot(self):
+        return {"raw": self.last_known["last_known_raw"],
+                "measured_at": self.last_known["last_known_at"]}
+
+    def _persist_position(self):
+        self.last_known_restored = False
+        self._fresh_position = True
+        if self._position_store is None or self.last_known["last_known_raw"] == self._stored_raw:
+            return
+        try:
+            snapshot = self._position_snapshot()
+            # HA handles atomic writes and flushes pending saves during shutdown.
+            # Only changing positions are saved during frequent polling.
+            self._position_store.async_delay_save(lambda: snapshot, 0)
+            self._stored_raw = snapshot["raw"]
+        except Exception as exc:
+            _LOGGER.warning("LINAK Positionsspeicherung fehlgeschlagen: %s", exc)
+
     def _record(self, value, direction=None, *, speed=None):
         state = endpoint(value, self.options, strict=False) if value is not None else "unknown"
         if speed and state != "out_of_range":
             state = "moving"
         self._attr_is_closed = {"open": False, "closed": True, "between": False}.get(state)
-        self._attr_current_cover_position = {"open": 100, "closed": 0}.get(state)
-        if state == "between":
-            opened = self.options.get("opened", 40)
-            closed = self.options.get("closed", 2670)
-            percent = round(100 * (value - closed) / (opened - closed))
-            self._attr_current_cover_position = max(1, min(99, percent))
+        self._attr_current_cover_position = self._position_percent(value, state)
         self._attr_is_opening = direction == "open"
         self._attr_is_closing = direction == "closed"
         self._attr_extra_state_attributes = {
@@ -246,6 +320,7 @@ class Lift(CoverEntity):
                 "last_known_limit": state,
                 "last_known_at": self._attr_extra_state_attributes["measured_at"],
             }
+            self._persist_position()
         if self.stop_result:
             self._attr_extra_state_attributes["last_stop_check"] = self.stop_result
         if self.stop_reason:

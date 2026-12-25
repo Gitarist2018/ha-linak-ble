@@ -1,6 +1,22 @@
-# LINAK BLE TV-Lift · 1.4.3
+# LINAK BLE TV-Lift · 1.4.4
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.4
+
+Der neue Positionssensor `sensor.maennertraum_position` stellt den zuletzt gemessenen stationären Zustand für Automationen bereit. Die Oberfläche zeigt die übersetzten Namen an, in YAML gelten die folgenden Zustände.
+
+| Zustand | Anzeige |
+|---|---|
+| `open` | Geöffnet |
+| `closed` | Geschlossen |
+| `between` | Teilweise geöffnet |
+
+Nur eine gültige Positionsmessung im Stillstand ändert den Sensorzustand. Ein Fahrbefehl oder Verbindungsfehler löscht die letzte bekannte Position nicht. Die Integration speichert den letzten gültigen Rohwert und Messzeitpunkt über den Home-Assistant-Speicher je Integrationseintrag. Änderungen werden im Hintergrund atomar gespeichert; bei regulärem Entladen wird der letzte frisch gemessene Wert nochmals gespeichert. Bei einem plötzlichen Stromausfall kann die allerletzte Messung verloren gehen.
+
+- Nach dem Laden steht die gespeicherte Position bereits vor der einmaligen Bluetooth-Abfrage zur Verfügung. Der Cover-Zustand bleibt bis zur frischen Messung unbekannt. Die Sensorattribute `restored` (aus dem Speicher wiederhergestellt), `current_confirmed` (letzte Ruheposition durch aktuellen Cover-Messwert bestätigt) und `measured_at` (Zeitpunkt der Messung) unterscheiden eine alte von einer neuen Messung. Ohne gespeicherten oder gültig gemessenen Wert bleibt der Sensor unbekannt.
+- Für Automationen, die sicher eine vollständig geöffnete oder geschlossene Endlage voraussetzen, den Sensorzustand zusammen mit `current_confirmed: true` auswerten. Auch diese Angabe kann veralten, wenn außerhalb der Integration bedient wird und keine neue Messung erfolgt. Automationen können zusätzlich den Messzeitpunkt prüfen. Keine Motorsteuerung verwendet den gespeicherten Zustand.
+- Die genaue Position in Prozent bleibt als bisheriges Cover-Attribut verfügbar. Es gibt keine zusätzlichen Verbindungsversuche durch den Positionssensor und keine Änderung der Fahrimpulse oder der direkten Tastensteuerung.
 
 ## Änderungen in 1.4.3
 
@@ -40,7 +56,7 @@ Der Protokolleintrag `checking_stop_recent` kennzeichnet die Verwendung eines Me
 
 - **Vier Sekunden für den Start.** Nach Ablauf wird der Richtungsbefehl verworfen. Ein bereits begonnener Bluetooth-Schreibvorgang oder die mechanische Reaktion kann länger dauern.
 - **Bis zu zwölf Sekunden insgesamt für den Verbindungsaufbau** im Modus „Fahrt mit Positionsüberwachung“ bei Bluetooth-Nachlauf größer null. Bei verspäteter Verbindung liest die Integration nur die Position. Bei gültigem Messwert ohne Bewegung bleibt die Verbindung für die gewählte Nachlaufzeit bereit. Das gilt auch, wenn die Startfrist während der Positionsprüfung verstreicht. Der Service meldet dann den abgelaufenen Auftrag als Fehler. Erst ein neuer ausdrücklicher Befehl kann eine Fahrt auslösen. Keine automatische Wiederholung in Automationen einrichten. Bei Nachlauf 0 und im Richtungstest gilt weiterhin die kurze Startfrist auch für den Aufbau.
-- **Letzter bekannter Stand.** Bei einem Messfehler bleibt der aktuelle Zustand unbekannt. Die Attribute `last_known_position` (Prozent), `last_known_raw`, `last_known_limit` und `last_known_at` zeigen die letzte gültige Ruheposition seit dem Laden der Integration. Dieser Wert kann veraltet sein und wird nicht für Fahrentscheidungen verwendet.
+- **Letzter bekannter Stand.** Bei einem Messfehler bleibt der aktuelle Zustand unbekannt. Die Attribute `last_known_position` (Prozent), `last_known_raw`, `last_known_limit` und `last_known_at` zeigen die letzte gültige Ruheposition (ab 1.4.4 auch aus dem persistenten Speicher). Dieser Wert kann veraltet sein und wird nicht für Fahrentscheidungen verwendet.
 - Bei unzuverlässigem Stopp in „Nur lesen“ bleiben. Die Impuls-Stoppfunktion ist unverändert experimentell.
 
 ## Änderungen in 1.3.8
@@ -157,4 +173,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.3 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.4 aus.
