@@ -22,6 +22,11 @@ class HAError(Exception):
     pass
 
 
+class FakeCoverEntity:
+    async def async_added_to_hass(self):
+        pass
+
+
 async def fake_establish(factory, device, name, *, max_attempts, use_services_cache):
     assert name == device.address and max_attempts == 1 and not use_services_cache
     client = factory(device)
@@ -37,7 +42,7 @@ modules = {
     "bleak_retry_connector": NS(establish_connection=fake_establish),
     "bleak": NS(BleakClient=Mock()),
     "homeassistant.components": NS(bluetooth=Mock()),
-    "homeassistant.components.cover": NS(CoverEntity=object, CoverEntityFeature=Feature),
+    "homeassistant.components.cover": NS(CoverEntity=FakeCoverEntity, CoverEntityFeature=Feature),
     "homeassistant.exceptions": NS(HomeAssistantError=HAError),
     "homeassistant.helpers.event": NS(async_track_time_interval=Mock()),
 }
@@ -863,3 +868,96 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.lift.last_known["last_known_position"], 100)
         self.assertEqual(self.client.read_gatt_char.await_count, 2)
         self.assertFalse(self.writes())
+
+    async def test_initial_read_even_with_interval_zero(self):
+        self.enable_hold()
+        self.lift.options["interval"] = 0
+        self.inputs(40)
+        await self.lift.async_added_to_hass()
+        await self.lift._initial_task
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+        self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "open")
+        self.assertEqual(self.lift.phase, "idle")
+        self.assertFalse(self.writes())
+        self.client.disconnect.assert_awaited_once()
+        self.assertIsNone(self.lift._held)
+
+    async def test_initial_read_respects_busy(self):
+        self.runtime.busy = True
+        await self.lift._initial_read()
+        self.client.connect.assert_not_awaited()
+        self.assertFalse(self.writes())
+
+    async def test_initial_read_failure_does_not_drive_or_keep_busy(self):
+        self.inputs(TimeoutError())
+        await self.lift._initial_read()
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.client.disconnect.assert_awaited_once()
+        self.assertFalse(self.runtime.busy)
+        self.assertFalse(self.writes())
+
+    async def test_initial_read_cancelled_at_shutdown(self):
+        self.enable_hold()
+        entered = asyncio.Event()
+        async def hold():
+            entered.set()
+            await asyncio.Event().wait()
+        self.client.connect.side_effect = hold
+        self.lift._initial_task = asyncio.create_task(self.lift._initial_read())
+        await asyncio.wait_for(entered.wait(), 1)
+        await self.lift.shutdown()
+        self.assertTrue(self.lift._initial_task.cancelled())
+        self.client.disconnect.assert_awaited_once()
+        self.assertFalse(self.runtime.busy)
+        self.assertFalse(self.writes())
+
+    async def test_diagnostic_holds_for_explicit_drive(self):
+        self.enable_hold()
+        self.inputs(40, 40, 40, 2670, 2670, 2670, 2670)
+        result = await self.lift.diagnostic_read()
+        self.assertIn("15 Sekunden", result)
+        self.assertTrue(self.lift.session_held)
+        self.assertEqual(self.lift.phase, "standby")
+        self.assertFalse(self.writes())
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700"])
+        self.client.connect.assert_awaited_once()
+        self.client.pair.assert_awaited_once()
+
+    async def test_diagnostic_hold_expires_without_motion(self):
+        self.enable_hold(0.05)
+        self.inputs(40)
+        await self.lift.diagnostic_read()
+        self.assertTrue(self.lift.session_held)
+        await real_sleep(0.12)
+        self.client.disconnect.assert_awaited_once()
+        self.assertFalse(self.lift.session_held)
+        self.assertFalse(self.writes())
+
+    async def test_diagnostic_moving_releases(self):
+        self.enable_hold()
+        self.inputs(self.moving(350, -25))
+        await self.lift.diagnostic_read()
+        self.assertFalse(self.lift.session_held)
+        self.client.disconnect.assert_awaited_once()
+        self.assertFalse(self.writes())
+
+    async def test_diagnostic_read_mode_never_holds(self):
+        self.enable_hold()
+        self.lift.mode = "read"
+        self.inputs(40)
+        await self.lift.diagnostic_read()
+        self.assertFalse(self.lift.session_held)
+        self.client.disconnect.assert_awaited_once()
+        self.assertFalse(self.writes())
+
+    async def test_diagnostic_reuses_session_even_after_failed_previous_stop(self):
+        self.enable_hold()
+        await self.hold_after_open()
+        self.lift.stop_result = "pulse_skipped"
+        self.inputs(40)
+        await self.lift.diagnostic_read()
+        self.assertTrue(self.lift.session_held)
+        self.client.connect.assert_awaited_once()
+        self.client.pair.assert_awaited_once()
+        self.assertEqual(self.writes(), ["4600"])

@@ -1,6 +1,12 @@
-# LINAK BLE TV-Lift · 1.3.9
+# LINAK BLE TV-Lift · 1.4.0
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.0
+
+- Beim Laden des Covers wird einmalig die Position authentifiziert gelesen, auch wenn das Abfrageintervall auf 0 steht. Die Positionsabfrage und Verbindungsversuche teilen sich eine Frist von zwölf Sekunden. Die Trennung kann zusätzlich Zeit benötigen. Es wird kein Fahrbefehl gesendet und die Verbindung wird danach freigegeben. Bei einem Fehler bleibt der Zustand unbekannt. Die manuelle Positionsdiagnose bleibt verfügbar. Ein erfolgreicher Start setzt voraus, dass der Proxy und der Empfänger erreichbar sind.
+- Die Taste „LINAK Position authentifiziert lesen“ hält im Modus „Fahrt mit Positionsüberwachung“ bei einem gültigen Positionswert ohne Bewegung die Verbindung für den eingestellten Bluetooth-Nachlauf offen. Bei Nachlauf 0, im Lesemodus oder bei Fehlern wird die Verbindung freigegeben. Ein neuer ausdrücklicher Fahrbefehl kann die Verbindung wiederverwenden. Vor einer Fahrt wird die Position weiterhin geprüft. Der Diagnosebericht nennt die Nachlaufzeit. Ohne Folgebefehl wird die Verbindung nach Ablauf getrennt.
+- Die Einstellungen, Startfrist und experimentelle Stoppfunktion bleiben unverändert. Kein automatischer Fahrimpuls beim Laden, bei der Diagnose oder beim Ablauf des Nachlaufs.
 
 ## Änderungen in 1.3.9
 
@@ -15,9 +21,9 @@ Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Upd
 
 **Bluetooth-Nachlauf nach Fahrt** ist optional. Der Standardwert 0 trennt wie bisher nach jeder Aktion. Bei 1 bis 30 Sekunden hält die Integration im Modus „Fahrt mit Positionsüberwachung“ die authentifizierte Verbindung nach bestätigtem Fahrtende oder Zwischenhalt für die eingestellte Zeit offen. Die Originalfernbedienung kann während der Fahrt und bis zum Abschluss der Trennung blockiert sein. Wer ausschließlich während des Befehls verbunden bleiben möchte, lässt den Nachlauf auf 0.
 
-- Bei Abfrageintervall 0 gibt es keine periodischen Positionsabfragen. Ein Nachlauf allein startet keine Verbindung. Während des Nachlaufs sendet die Integration weder Fahrbefehle noch regelmäßige Messanfragen. Eine neue Fahrt prüft den Stillstand erneut.
+- Bei Abfrageintervall 0 gibt es keine periodischen Positionsabfragen. Ab 1.4.0 erfolgt beim Laden einmalig eine Positionsabfrage. Ein Nachlauf allein startet keine Verbindung. Während des Nachlaufs sendet die Integration weder Fahrbefehle noch regelmäßige Messanfragen. Eine neue Fahrt prüft den Stillstand erneut.
 - Bei `phase: standby` und `session_held: true` ist die Verbindung für Folgebefehle vorgemerkt. Das ist keine Garantie für Funkkontakt. `session reused` zeigt die Wiederverwendung im Befehlsprotokoll. Bei Ablauf erscheint nach erfolgreicher Trennung `session released`. Bei einem erkannten Verbindungsabbruch kann der nächste explizite Befehl eine neue Verbindung aufbauen.
-- Bei Fehlern, vor separaten Diagnosen und beim Entladen wird die Trennung angefordert. Keine automatische Wiederholung eines Fahrimpulses. Der Nachlauf verkürzt weder die erste Verbindung noch die Messzeiten während einer Fahrt. Die Einschränkungen beim manuellen Stopp bleiben bestehen.
+- Bei Fehlern, vor anderen Diagnosen als der manuellen Positionsabfrage und beim Entladen wird die Trennung angefordert. Keine automatische Wiederholung eines Fahrimpulses. Der Nachlauf verkürzt weder die erste Verbindung noch die Messzeiten während einer Fahrt. Die Einschränkungen beim manuellen Stopp bleiben bestehen.
 
 ## Änderungen in 1.3.7
 
@@ -125,4 +131,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.3.9 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.0 aus.

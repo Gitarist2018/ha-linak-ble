@@ -102,6 +102,20 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await session.task
         self.client.connect.assert_awaited_once()
 
+    async def test_position_button_preserves_held_session(self):
+        lift = NS(session_held=True, set_phase=Mock(), release_session=AsyncMock(),
+                  diagnostic_read=AsyncMock(return_value="Position bereit"))
+        entry = NS(runtime_data=NS(busy=False, lift=lift), entry_id="fake",
+                   data={"address":"receiver", "source":"chosen"},
+                   async_create_background_task=lambda hass, coro, name: asyncio.create_task(coro))
+        session = button.Session(None, entry)
+        await session.press("position")
+        await session.task
+        lift.diagnostic_read.assert_awaited_once()
+        lift.release_session.assert_not_awaited()
+        self.assertFalse(entry.runtime_data.busy)
+        lift.set_phase.assert_called_with("standby")
+
     async def test_cancel_during_connect(self):
         gate = asyncio.Event()
         async def hold():

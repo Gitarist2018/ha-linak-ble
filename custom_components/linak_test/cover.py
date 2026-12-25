@@ -53,6 +53,7 @@ class Lift(CoverEntity):
         self.stop_reason = None
         self._held = None
         self._timer = None
+        self._initial_task = None
         self.last_known = {}
         self.events = []
         self.phase = "idle"
@@ -61,17 +62,38 @@ class Lift(CoverEntity):
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
+        self._initial_task = self.entry.async_create_background_task(
+            self.hass, self._initial_read(), "linak_initial_read")
         period = self.options.get("interval", 0)
         if period:
             self.async_on_remove(async_track_time_interval(
                 self.hass, self._refresh, timedelta(seconds=period)
             ))
 
+    async def _initial_read(self):
+        if self.removing or self.entry.runtime_data.busy:
+            return
+        self._event("initial read")
+        try:
+            await self._run("read", read_deadline=asyncio.get_running_loop().time() + PREPARE_SECONDS)
+            self._event("initial read complete")
+        except HomeAssistantError as exc:
+            self._event("initial read failed")
+            _LOGGER.debug("LINAK initial read: %s", exc)
+        self._publish()
+
     async def shutdown(self):
         self.removing = True
         self.abort.set()
+        if self._initial_task is not None and not self._initial_task.done():
+            self._initial_task.cancel()
+            await asyncio.gather(self._initial_task, return_exceptions=True)
         await self.idle.wait()
         await self.release_session()
+
+    @property
+    def session_held(self):
+        return self._held is not None
 
     def _take_session(self):
         held, self._held = self._held, None
@@ -120,10 +142,13 @@ class Lift(CoverEntity):
         )
 
     @asynccontextmanager
-    async def _session(self, action, deadline):
+    async def _session(self, action, deadline, *, abort=None):
         """Transfer ownership of an authenticated connection between explicit commands."""
         loop = asyncio.get_running_loop()
         driving = action in ("open", "closed")
+        diagnostic = action == "diagnostic"
+        if abort is None:
+            abort = self.abort
         held = self._take_session()
         client = None
         stack = AsyncExitStack()
@@ -140,13 +165,15 @@ class Lift(CoverEntity):
             if client is None:
                 self.set_phase("connecting")
                 client = await stack.enter_async_context(self._connect(
-                    self.abort, deadline=deadline, stop=action == "stop",
+                    abort, deadline=deadline, stop=action == "stop",
                 ))
             yield client
             seconds = self.options.get("keep_alive", 0)
-            if (driving and self.mode == "drive" and seconds > 0 and not self.removing
-                    and self.phase in ("confirming", "prepared") and client.is_connected
-                    and self.stop_result not in ("pulse_skipped", "pulse_unconfirmed")):
+            retain = (driving and self.phase in ("confirming", "prepared")
+                      and self.stop_result not in ("pulse_skipped", "pulse_unconfirmed"))
+            retain = retain or (diagnostic and self.phase == "prepared")
+            if (retain and self.mode == "drive" and seconds > 0 and not self.removing
+                    and client.is_connected):
                 until = loop.time() + seconds
                 self._held = (client, stack.pop_all(), until)
                 self._timer = loop.call_at(until, self._schedule_release, self._held)
@@ -213,14 +240,22 @@ class Lift(CoverEntity):
         if self.removing:
             raise LiftError("Integration wird entladen.")
         try:
-            async with self._connect(asyncio.Event()) as client:
+            async with self._session("diagnostic", None, abort=asyncio.Event()) as client:
                 value, speed = await sample(client)
                 self._record(value, speed=speed)
-                return (f"Position authentifiziert gelesen. Rohwert {value}, "
-                        f"Bewegungswert {speed}, Endlage {self._attr_extra_state_attributes['limit']}.")
+                if not speed and self._attr_current_cover_position is not None:
+                    self.set_phase("prepared")
+                result = (f"Position authentifiziert gelesen. Rohwert {value}, "
+                          f"Bewegungswert {speed}, Endlage {self._attr_extra_state_attributes['limit']}.")
+            if self._held is not None:
+                result += (f"\n\nVerbindung für {self.options.get('keep_alive', 0)} Sekunden "
+                           "für einen neuen Befehl bereit.")
+            return result
         except Exception:
             self._record(None)
             raise
+        finally:
+            self.set_phase("standby" if self._held is not None else "idle")
 
     async def _refresh(self, now):
         if self._held is not None:
@@ -266,7 +301,7 @@ class Lift(CoverEntity):
         if reason:
             _LOGGER.warning("LINAK Stoppimpuls ausgelassen. %s", reason)
 
-    async def _run(self, action):
+    async def _run(self, action, *, read_deadline=None):
         runtime = self.entry.runtime_data
         driving = action in ("open", "closed")
         if driving:
@@ -293,7 +328,9 @@ class Lift(CoverEntity):
         stop_deadline = (asyncio.get_running_loop().time() + STANDALONE_CONNECT_SECONDS
                          if action == "stop" else None)
         try:
-            async with self._session(action, connect_until if driving else stop_deadline) as client:
+            session_deadline = connect_until if driving else (
+                stop_deadline if action == "stop" else read_deadline)
+            async with self._session(action, session_deadline) as client:
                 if driving and (self.removing or self.abort.is_set()):
                     self._event("cancelled before send")
                     return
@@ -323,7 +360,8 @@ class Lift(CoverEntity):
                         await send(client, STOP)
                         value, speed = await confirm_stillness(client), 0
                     else:
-                        value, speed = await sample(client)
+                        async with asyncio.timeout_at(read_deadline):
+                            value, speed = await sample(client)
                     self._record(value, speed=speed)
         except asyncio.CancelledError:
             self._record(None)
