@@ -276,7 +276,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
     def enable_pulse(self, mode="test"):
         self.lift.options.update(mode=mode, pulse_stop=True)
         async def timing(seconds):
-            if seconds == 0.10:
+            if 0 < seconds <= 0.10:
                 await real_sleep(seconds)
         motor.asyncio.sleep.side_effect = timing
 
@@ -961,3 +961,88 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.client.connect.assert_awaited_once()
         self.client.pair.assert_awaited_once()
         self.assertEqual(self.writes(), ["4600"])
+
+    async def test_recent_monitoring_sample_stop_with_344ms_response(self):
+        self.enable_pulse("drive")
+        frames = iter([2670, 2670, 2200, 2150, 2100, 2100])
+
+        async def read(*args):
+            position = next(frames)
+            if position == 2200:
+                await self.lift.async_stop_cover()
+            if position == 2150:
+                await real_sleep(0.344)
+            return self.moving(position, -1632 if position in (2200, 2150) else 0)
+
+        self.client.read_gatt_char.side_effect = read
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600", "4600"])
+        self.assertEqual(self.lift.stop_result, "stationary_between")
+        self.assertEqual(self.client.read_gatt_char.await_count, 6)
+        self.assertTrue(any("checking_stop_recent" in e for e in self.lift.events))
+
+    async def test_recent_monitoring_sample_407ms_response(self):
+        self.enable_pulse("drive")
+        clock = asyncio.get_running_loop().time
+        now = clock()
+        async def read(*args):
+            await real_sleep(0.407)
+            return self.moving(2050, -1632)
+        self.client.read_gatt_char.side_effect = read
+        used = Mock()
+        reason = await motor.pulse_block_reason(
+            self.client, self.lift.options, 2100, -1, now, lambda: True,
+            recent=(2100, -1632, now - 0.2, now - 0.15), used_recent=used)
+        self.assertIsNone(reason)
+        used.assert_called_once()
+        self.client.read_gatt_char.assert_awaited_once()
+
+    async def test_recent_sample_stale_falls_back_to_two_queries(self):
+        self.enable_pulse("drive")
+        clock = asyncio.get_running_loop().time
+        now = clock()
+        self.inputs(self.moving(2100, -1632), self.moving(2070, -1632))
+        used = Mock()
+        reason = await motor.pulse_block_reason(
+            self.client, self.lift.options, 2200, -1, now, lambda: True,
+            recent=(2200, -1632, now - 0.6, now - 0.4), used_recent=used)
+        self.assertIsNone(reason)
+        used.assert_not_called()
+        self.assertEqual(self.client.read_gatt_char.await_count, 2)
+
+    async def test_recent_sample_does_not_authorize_stop_at_end_or_standstill(self):
+        self.enable_pulse("drive")
+        clock = asyncio.get_running_loop().time
+        for position, speed, expected in [(2200, 0, "Bewegungswert"), (40, -1632, "Endlage"),
+                                          (2230, -1632, "Fortschritt"), (1900, 1632, "Bewegungswert")]:
+            now = clock()
+            self.inputs(self.moving(position, speed))
+            reason = await motor.pulse_block_reason(
+                self.client, self.lift.options, 2200, -1, now, lambda: True,
+                recent=(2200, -1632, now - 0.2, now - 0.12))
+            self.assertIn(expected, reason)
+        self.assertFalse(self.writes())
+
+    async def test_recent_sample_preserves_total_deadline(self):
+        self.enable_pulse("drive")
+        clock = asyncio.get_running_loop().time
+        now = clock()
+        async def read(*args):
+            await real_sleep(0.4)
+            return self.moving(2100, -1632)
+        self.client.read_gatt_char.side_effect = read
+        reason = await motor.pulse_block_reason(
+            self.client, self.lift.options, 2200, -1, now - 0.3, lambda: True,
+            recent=(2200, -1632, now - 0.2, now - 0.12))
+        self.assertIn("Zeitüberschreitung", reason)
+        self.assertFalse(self.writes())
+
+    async def test_recent_sample_rejects_small_remaining_distance(self):
+        self.enable_pulse("drive")
+        now = asyncio.get_running_loop().time()
+        self.inputs(self.moving(380, -1632))
+        reason = await motor.pulse_block_reason(
+            self.client, self.lift.options, 430, -1, now, lambda: True,
+            recent=(430, -1632, now - 0.2, now - 0.12))
+        self.assertIn("Zu nah an der Endlage", reason)
+        self.assertFalse(self.writes())

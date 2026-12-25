@@ -121,7 +121,8 @@ async def pause(abort, seconds):
         pass
 
 
-async def pulse_block_reason(client, options, last, sign, requested, enabled, *, startup=False):
+async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
+                             startup=False, recent=None, used_recent=lambda: None):
     """Return None only after two fresh matching samples on the same connection."""
     clock = asyncio.get_running_loop().time
     window = 1.3 if startup else 0.65
@@ -132,32 +133,56 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
         return "Stoppanforderung bereits abgelaufen"
     try:
         async with asyncio.timeout_at(deadline):
-            # Only the automatic direction test can wait for initial motion.
-            while True:
+            # Reuse only a recent, direction-confirmed sample from this very
+            # movement. The final read must still happen after the stop request.
+            reused = False
+            if recent is not None and not startup:
+                first, v1, before, middle = recent
+                now = clock()
+                reused = (
+                    0 <= middle - before <= 0.30
+                    and 0 <= now - middle <= 0.35
+                    and now - before <= 0.65
+                    and first == last and v1 * sign > 0
+                    and endpoint(first, options) == "between"
+                )
+            if reused:
                 if not enabled():
                     return "Prüfung abgebrochen"
-                before = clock()
-                first, v1 = await sample(client, options)
-                middle = clock()
-                duration = middle - before
-                if duration > first_limit:
-                    return f"Erste Antwort zu langsam ({duration * 1000:.0f} ms)"
-                if (first - last) * sign < 0 or v1 * sign < 0:
-                    return f"Gegenrichtung bei erster Messung ({first}, Bewegung {v1})"
-                state = endpoint(first, options)
-                if state == "between" and v1 * sign > 0:
-                    break
-                origin = min if sign > 0 else max
-                start_limit = origin(options.get("opened", 40), options.get("closed", 2670))
-                if (startup and not v1 and first == last and state == endpoint(start_limit, options)
-                        and middle + 0.3 < deadline):
-                    stage = "Stillstand an der Startposition"
-                    await asyncio.sleep(0.10)
-                    continue
-                return f"Keine eindeutige Fahrt bei erster Messung ({first}, Bewegung {v1}, {state})"
-            stage = "zweiter Messung"
-            await asyncio.sleep(0.10)
-            before_second = clock()
+                used_recent()
+                stage = "aktueller Bestätigungsmessung"
+                await asyncio.sleep(max(0.0, 0.10 - (clock() - middle)))
+                before_second = clock()
+                if before_second - before > 0.65:
+                    return "Vorheriger Messwert zu alt"
+                second_limit = 0.45
+            else:
+                # Only the automatic direction test can wait for initial motion.
+                while True:
+                    if not enabled():
+                        return "Prüfung abgebrochen"
+                    before = clock()
+                    first, v1 = await sample(client, options)
+                    middle = clock()
+                    duration = middle - before
+                    if duration > first_limit:
+                        return f"Erste Antwort zu langsam ({duration * 1000:.0f} ms)"
+                    if (first - last) * sign < 0 or v1 * sign < 0:
+                        return f"Gegenrichtung bei erster Messung ({first}, Bewegung {v1})"
+                    state = endpoint(first, options)
+                    if state == "between" and v1 * sign > 0:
+                        break
+                    origin = min if sign > 0 else max
+                    start_limit = origin(options.get("opened", 40), options.get("closed", 2670))
+                    if (startup and not v1 and first == last and state == endpoint(start_limit, options)
+                            and middle + 0.3 < deadline):
+                        stage = "Stillstand an der Startposition"
+                        await asyncio.sleep(0.10)
+                        continue
+                    return f"Keine eindeutige Fahrt bei erster Messung ({first}, Bewegung {v1}, {state})"
+                stage = "zweiter Messung"
+                await asyncio.sleep(0.10)
+                before_second = clock()
             second, v2 = await sample(client, options)
             now = clock()
             if now >= deadline:
@@ -177,7 +202,7 @@ async def pulse_block_reason(client, options, last, sign, requested, enabled, *,
             low, high = sorted((options.get("opened", 40), options.get("closed", 2670)))
             remaining = (high - second if sign > 0 else second - low) - options.get("tolerance", 5)
             gap = before_second - middle
-            if not 0.09 <= gap <= 0.2:
+            if not 0.09 <= gap <= (0.4 if reused else 0.2):
                 return f"Ungeeigneter Messabstand ({gap * 1000:.0f} ms)"
             if remaining <= 0.15 * (high - low):
                 return f"Zu nah an der Endlage (Restweg {remaining} Rohwerteinheiten)"
@@ -229,6 +254,7 @@ async def move(client, options, opening, abort, update, expires, *,
     if clock() >= expires:
         raise LiftError("Verbindungsaufbau zu lang. Kein Fahrbefehl gesendet.")
     last = value
+    recent = None
     settled = False
     pulse_sent = False
     stop_attempted = False
@@ -250,7 +276,11 @@ async def move(client, options, opening, abort, update, expires, *,
                     await pause(abort, 0.3)
                     if abort.is_set():
                         break
+                    started = clock()
                     value, speed = await sample(client, options)
+                    finished = clock()
+                    recent = ((value, speed, started, finished)
+                              if (value - last) * sign > 0 and speed * sign > 0 else None)
                     if (value - last) * sign < 0:
                         raise LiftError("Bewegung entgegen der erwarteten Richtung.")
                     if value != last:
@@ -277,6 +307,7 @@ async def move(client, options, opening, abort, update, expires, *,
                 reason = await pulse_block_reason(
                     client, options, last, sign, requested,
                     lambda: enabled() and not (startup and abort.is_set()), startup=startup,
+                    recent=recent, used_recent=lambda: phase("checking_stop_recent"),
                 )
                 if reason is None:
                     stop_attempted = True
