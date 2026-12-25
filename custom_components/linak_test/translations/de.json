@@ -16,7 +16,7 @@
     "step": {
       "init": {
         "title": "TV-Lift",
-        "description": "Nur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Bluetooth ist kein Not-Aus. Intervall 0 deaktiviert die Abfrage.",
+        "description": "Nur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Bluetooth ist kein Not-Aus. Intervall 0 deaktiviert die Abfrage. Direkte Tastensteuerung sendet je Tastendruck einen Richtungsimpuls ohne vorherige Positionsprüfung und hält die Verbindung 45 s. Positionswerte werden anschließend gelesen. Die separate Stoppfunktion ist in diesem Modus deaktiviert.",
         "data": {
           "mode": "Betriebsart",
           "pulse_stop": "Experimenteller Impuls-Stopp",
@@ -38,7 +38,8 @@
       "options": {
         "read": "Nur lesen",
         "test": "Richtungstest mit Stoppanforderung",
-        "drive": "Fahrt mit Positionsüberwachung"
+        "drive": "Fahrt mit Positionsüberwachung",
+        "direct": "Direkte Tastensteuerung (experimentell)"
       }
     }
   }

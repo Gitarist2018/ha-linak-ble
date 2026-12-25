@@ -1115,3 +1115,151 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.inputs(40, 40)
         await self.lift.async_open_cover()
         self.assertFalse(self.writes())
+
+    def enable_direct(self):
+        self.entry.options["mode"] = "direct"
+        self.lift = cover.Lift(self.entry)
+        self.lift.hass = None
+        self.enable_hold()
+
+    async def test_direct_single_pulse_per_button_without_read(self):
+        self.enable_direct()
+        self.assertEqual(self.lift._attr_supported_features, Feature.OPEN | Feature.CLOSE)
+        self.assertTrue(self.lift._attr_assumed_state)
+        self.lift._record(2670)
+        await self.lift.async_open_cover()
+        await self.lift.async_open_cover()
+        await self.lift.async_open_cover()
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4600", "4600", "4600", "4700"])
+        self.client.connect.assert_awaited_once()
+        self.client.pair.assert_awaited_once()
+        self.client.read_gatt_char.assert_not_awaited()
+        self.assertTrue(self.lift.session_held)
+        self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+
+    async def test_direct_post_read_reports_actual_position(self):
+        self.enable_direct()
+        await self.lift.async_close_cover()
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.inputs(2670)
+        await self.lift._direct_read(self.lift._held)
+        self.assertEqual(self.lift._attr_current_cover_position, 0)
+        self.assertEqual(self.writes(), ["4700"])
+        self.client.connect.assert_awaited_once()
+
+    async def test_direct_priority_over_inflight_read(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        gate = asyncio.Event()
+        entered = asyncio.Event()
+        async def hold(*args):
+            entered.set()
+            await gate.wait()
+            return self.moving(2100, -1632)
+        self.client.read_gatt_char.side_effect = hold
+        reader = asyncio.create_task(self.lift._direct_read(self.lift._held))
+        await entered.wait()
+        press = asyncio.create_task(self.lift.async_open_cover())
+        await real_sleep(0)
+        with self.assertRaisesRegex(HAError, "belegt"):
+            await self.lift.async_open_cover()
+        gate.set()
+        await reader
+        await press
+        self.assertEqual(self.writes(), ["4600", "4600"])
+        self.client.connect.assert_awaited_once()
+        self.client.read_gatt_char.assert_awaited_once()
+
+    async def test_direct_read_expiry_never_queues_pulse(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        gate = asyncio.Event()
+        entered = asyncio.Event()
+        async def hold(*args):
+            entered.set()
+            await gate.wait()
+            return self.moving(2100, -1632)
+        self.client.read_gatt_char.side_effect = hold
+        reader = asyncio.create_task(self.lift._direct_read(self.lift._held))
+        await entered.wait()
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.05):
+            with self.assertRaisesRegex(HAError, "Kein Impuls"):
+                await self.lift.async_open_cover()
+        gate.set()
+        await reader
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_direct_late_connect_only_prepares(self):
+        self.enable_direct()
+        async def late():
+            await real_sleep(0.08)
+        self.client.connect.side_effect = late
+        with patch.object(cover, "DRIVE_START_SECONDS", 0.04):
+            with self.assertRaisesRegex(HAError, "Kein Impuls"):
+                await self.lift.async_close_cover()
+        self.assertFalse(self.writes())
+        self.assertTrue(self.lift.session_held)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700"])
+        self.client.connect.assert_awaited_once()
+
+    async def test_direct_failed_write_never_replayed_or_fallback_stop(self):
+        self.enable_direct()
+        self.client.write_gatt_char.side_effect = TimeoutError()
+        with self.assertRaises(HAError):
+            await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600"])
+        self.assertFalse(self.lift.session_held)
+        self.client.disconnect.assert_awaited_once()
+
+    async def test_direct_hold_timer_disconnects_without_write(self):
+        self.enable_direct()
+        with patch.object(cover, "DIRECT_HOLD_SECONDS", 0.05):
+            await self.lift.async_open_cover()
+            await real_sleep(0.12)
+        self.assertEqual(self.writes(), ["4600"])
+        self.client.disconnect.assert_awaited_once()
+        self.assertFalse(self.lift.session_held)
+        self.assertIsNone(self.lift._direct_timer)
+
+    async def test_direct_background_read_timer(self):
+        self.enable_direct()
+        self.inputs(40, 40, 40, 40)
+        with patch.object(cover, "DIRECT_READ_INTERVAL", 0.03), patch.object(
+                cover, "DIRECT_HOLD_SECONDS", 0.12):
+            await self.lift.async_open_cover()
+            await real_sleep(0.2)
+        self.assertGreater(self.client.read_gatt_char.await_count, 0)
+        self.assertEqual(self.writes(), ["4600"])
+        self.client.disconnect.assert_awaited_once()
+        self.assertFalse(self.lift.session_held)
+
+    async def test_direct_startup_is_read_only(self):
+        self.enable_direct()
+        self.inputs(40)
+        await self.lift.async_added_to_hass()
+        await self.lift._initial_task
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+        self.assertFalse(self.writes())
+        self.client.disconnect.assert_awaited_once()
+
+    async def test_direct_stop_service_does_not_guess_direction(self):
+        self.enable_direct()
+        with self.assertRaisesRegex(HAError, "dieselbe Richtung"):
+            await self.lift.async_stop_cover()
+        self.assertFalse(self.writes())
+        self.client.connect.assert_not_awaited()
+
+    async def test_direct_read_failure_does_not_move(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        held = self.lift._held
+        self.inputs(TimeoutError())
+        await self.lift._direct_read(held)
+        self.assertEqual(self.writes(), ["4600"])
+        self.assertTrue(self.lift.session_held)
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertFalse(self.runtime.busy)
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600", "4600"])

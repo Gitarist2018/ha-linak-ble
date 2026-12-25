@@ -16,7 +16,7 @@
     "step": {
       "init": {
         "title": "TV-Lift",
-        "description": "Supervise with clear travel and independent stop control. The direction test starts the stop check after 0.4 s. Pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Bluetooth is not an emergency stop. Interval 0 disables polling.",
+        "description": "Supervise with clear travel and independent stop control. The direction test starts the stop check after 0.4 s. Pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Bluetooth is not an emergency stop. Interval 0 disables polling. Direct button control sends one direction pulse per press without a preceding position check and holds the link for 45 s. Position is read afterwards. Separate stop is disabled in this mode.",
         "data": {
           "mode": "Mode",
           "pulse_stop": "Experimental pulse stop",
@@ -38,7 +38,8 @@
       "options": {
         "read": "Read only",
         "test": "Direction test with stop request",
-        "drive": "Monitored travel"
+        "drive": "Monitored travel",
+        "direct": "Direct button control (experimental)"
       }
     }
   }

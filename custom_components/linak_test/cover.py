@@ -8,13 +8,16 @@ from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 
-from .motor import LiftError, STOP, confirm_stillness, connection, endpoint, move, sample, send
+from .motor import (DECREASE, INCREASE, LiftError, STOP, confirm_stillness,
+                    connection, endpoint, move, sample, send)
 
 PARALLEL_UPDATES = 0
 STANDALONE_CONNECT_SECONDS = 2.0
 DRIVE_START_SECONDS = 4.0
 PREPARE_SECONDS = 12.0
 CONNECTION_RETRIES = 2
+DIRECT_HOLD_SECONDS = 45.0
+DIRECT_READ_INTERVAL = 1.5
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -43,6 +46,10 @@ class Lift(CoverEntity):
             self._attr_supported_features = (
                 CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
             )
+        elif self.mode == "direct":
+            self._attr_supported_features = CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE
+            # Keep both buttons usable even when the last measured state is moving.
+            self._attr_assumed_state = True
         self.abort = asyncio.Event()
         self.idle = asyncio.Event()
         self.idle.set()
@@ -54,6 +61,9 @@ class Lift(CoverEntity):
         self._held = None
         self._timer = None
         self._initial_task = None
+        self._direct_timer = None
+        self._direct_reading = False
+        self._direct_pending = False
         self.last_known = {}
         self.events = []
         self.phase = "idle"
@@ -96,6 +106,9 @@ class Lift(CoverEntity):
         return self._held is not None
 
     def _take_session(self):
+        if self._direct_timer is not None:
+            self._direct_timer.cancel()
+            self._direct_timer = None
         held, self._held = self._held, None
         if self._timer is not None:
             self._timer.cancel()
@@ -168,16 +181,19 @@ class Lift(CoverEntity):
                     abort, deadline=deadline, stop=action == "stop",
                 ))
             yield client
-            seconds = self.options.get("keep_alive", 0)
+            seconds = (DIRECT_HOLD_SECONDS if self.mode == "direct"
+                       else self.options.get("keep_alive", 0))
             retain = (driving and self.phase in ("confirming", "prepared")
                       and self.stop_result not in ("pulse_skipped", "pulse_unconfirmed"))
             retain = retain or (diagnostic and self.phase == "prepared")
-            if (retain and self.mode == "drive" and seconds > 0 and not self.removing
-                    and client.is_connected):
+            retain = retain or (self.mode == "direct" and driving
+                                and self.phase in ("direct_sent", "direct_prepared"))
+            if (retain and self.mode in ("drive", "direct") and seconds > 0
+                    and not self.removing and client.is_connected):
                 until = loop.time() + seconds
                 self._held = (client, stack.pop_all(), until)
                 self._timer = loop.call_at(until, self._schedule_release, self._held)
-                self._event(f"session held {seconds}s")
+                self._event(f"session held {seconds:g}s")
             else:
                 self.set_phase("disconnecting")
 
@@ -188,7 +204,8 @@ class Lift(CoverEntity):
             "phase": self.phase,
             "session_held": self._held is not None,
             "ready": (not self.removing and not self.entry.runtime_data.busy
-                      and self.mode in ("test", "drive")),
+                      and self.mode in ("test", "drive", "direct")
+                      and not self._direct_pending),
             "command_log": list(self.events),
         }
         if self.hass and not self.removing:
@@ -248,7 +265,8 @@ class Lift(CoverEntity):
                 result = (f"Position authentifiziert gelesen. Rohwert {value}, "
                           f"Bewegungswert {speed}, Endlage {self._attr_extra_state_attributes['limit']}.")
             if self._held is not None:
-                result += (f"\n\nVerbindung für {self.options.get('keep_alive', 0)} Sekunden "
+                seconds = DIRECT_HOLD_SECONDS if self.mode == "direct" else self.options.get("keep_alive", 0)
+                result += (f"\n\nVerbindung für {seconds:g} Sekunden "
                            "für einen neuen Befehl bereit.")
             return result
         except Exception:
@@ -279,6 +297,9 @@ class Lift(CoverEntity):
         await self._direction_command("closed")
 
     async def _direction_command(self, action):
+        if self.mode == "direct":
+            await self._direct_command(action)
+            return
         # A second press in the same direction is a stop request for this
         # active operation. Never queue another start or guess movement.
         if not self.removing and self.operation == action and self.mode != "read":
@@ -287,7 +308,152 @@ class Lift(CoverEntity):
             return
         await self._run(action)
 
+    def _schedule_direct_read(self, held):
+        if self._held is held and not self.removing and not self._direct_pending:
+            if self._direct_timer is not None:
+                self._direct_timer.cancel()
+                self._direct_timer = None
+            loop = asyncio.get_running_loop()
+            if loop.time() + DIRECT_READ_INTERVAL < held[2]:
+                self._direct_timer = loop.call_later(
+                    DIRECT_READ_INTERVAL, self._start_direct_read, held)
+
+    def _start_direct_read(self, held):
+        self._direct_timer = None
+        if self._held is held and not self.removing and not self._direct_pending:
+            self.entry.async_create_background_task(
+                self.hass, self._direct_read(held), "linak_direct_read")
+
+    async def _direct_read(self, held):
+        runtime = self.entry.runtime_data
+        if (self._held is not held or self.removing or runtime.busy or self._direct_pending
+                or asyncio.get_running_loop().time() >= held[2]):
+            return
+        runtime.busy = True
+        self._direct_reading = True
+        self.idle.clear()
+        retry = False
+        try:
+            self.set_phase("direct_reading")
+            client = held[0]
+            if not client.is_connected:
+                raise LiftError("Bluetooth-Verbindung getrennt")
+            value, speed = await sample(client)
+            direction = None
+            if speed:
+                increasing_opens = self.options.get("opened", 40) > self.options.get("closed", 2670)
+                direction = "open" if (speed > 0) == increasing_opens else "closed"
+                if endpoint(value, self.options, strict=False) == "out_of_range":
+                    direction = None
+            self._record(value, direction, speed=speed)
+            retry = True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._event(f"direct read failed: {type(exc).__name__}")
+            self._record(None)
+            if not held[0].is_connected:
+                try:
+                    await self.release_session()
+                except Exception as disconnect_exc:
+                    self._event("disconnect unconfirmed")
+                    _LOGGER.warning("LINAK Trennung nicht bestätigt: %s", disconnect_exc)
+            # Do not keep polling a failed link. Next explicit command can use
+            # the held connection if still connected or open a new one.
+        finally:
+            runtime.busy = False
+            self._direct_reading = False
+            self.idle.set()
+            self.set_phase("standby" if self._held is not None else "idle")
+            if retry:
+                self._schedule_direct_read(held)
+
+    async def _direct_command(self, action):
+        runtime = self.entry.runtime_data
+        clock = asyncio.get_running_loop().time
+        received = clock()
+        deadline = received + DRIVE_START_SECONDS
+        self._event(f"direct {action} received ({self.phase})")
+        if self.removing or self._direct_pending or (runtime.busy and not self._direct_reading):
+            self._event("direct command rejected: busy")
+            self._publish()
+            raise HomeAssistantError("LINAK belegt. Auftrag nicht vorgemerkt.")
+        # At most one command can wait for an already active read. Its original
+        # deadline remains in effect; no queue of physical button presses.
+        self._direct_pending = True
+        try:
+            if self._direct_reading:
+                self._publish()
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        await self.idle.wait()
+                except TimeoutError as exc:
+                    raise HomeAssistantError(
+                        "LINAK: Positionsabfrage zu langsam. Kein Impuls gesendet.") from exc
+            if self.removing or runtime.busy or clock() >= deadline:
+                raise HomeAssistantError("LINAK: Fahrbefehl verworfen. Kein Impuls gesendet.")
+            runtime.busy = True
+            self.operation = action
+            self.idle.clear()
+            self.abort.clear()
+            self._report_stop(None)
+            expired = False
+            attempted = False
+            try:
+                async with self._session(action, received + PREPARE_SECONDS) as client:
+                    if self.removing or self.abort.is_set():
+                        return
+                    if clock() < deadline:
+                        increasing_opens = self.options.get("opened", 40) > self.options.get("closed", 2670)
+                        command = INCREASE if (action == "open") == increasing_opens else DECREASE
+                        self.set_phase("direct_sending")
+                        # Invalidate the current position before the one allowed write.
+                        self._record(None)
+                        if self.removing or self.abort.is_set():
+                            return
+                        if clock() < deadline:
+                            attempted = True
+                            await send(client, command)
+                            self.set_phase("direct_sent")
+                        else:
+                            expired = True
+                    else:
+                        expired = True
+                    if expired:
+                        self.set_phase("direct_prepared")
+                if expired:
+                    raise HomeAssistantError(
+                        "LINAK: Startfrist abgelaufen. Kein Impuls gesendet. "
+                        "Für eine Fahrt erneut bewusst drücken.")
+            except asyncio.CancelledError:
+                self._record(None)
+                raise
+            except Exception as exc:
+                self._event(f"direct command failed: {type(exc).__name__}")
+                if not expired:
+                    self._record(None)
+                if isinstance(exc, HomeAssistantError):
+                    raise
+                if attempted:
+                    raise HomeAssistantError(
+                        f"LINAK: Impuls oder Trennung nicht bestätigt ({type(exc).__name__}). "
+                        "Keine Wiederholung. Lift vor Ort prüfen.") from exc
+                raise HomeAssistantError(
+                    f"LINAK: Kein Impuls gesendet ({exc or type(exc).__name__}).") from exc
+            finally:
+                runtime.busy = False
+                self.operation = None
+                self.idle.set()
+                self.set_phase("standby" if self._held is not None else "idle")
+        finally:
+            self._direct_pending = False
+            self._publish()
+            if self._held is not None and not self.removing:
+                self._schedule_direct_read(self._held)
+
     async def async_stop_cover(self, **kwargs):
+        if self.mode == "direct":
+            raise HomeAssistantError("Direkte Tastensteuerung: dieselbe Richtung erneut drücken.")
         self._event(f"stop received ({self.phase})")
         if self.operation in ("open", "closed"):
             if self.phase in ("disconnecting", "confirming"):
