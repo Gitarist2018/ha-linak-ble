@@ -273,10 +273,19 @@ class Lift(CoverEntity):
             _LOGGER.debug("LINAK: %s", exc)
 
     async def async_open_cover(self, **kwargs):
-        await self._run("open")
+        await self._direction_command("open")
 
     async def async_close_cover(self, **kwargs):
-        await self._run("closed")
+        await self._direction_command("closed")
+
+    async def _direction_command(self, action):
+        # A second press in the same direction is a stop request for this
+        # active operation. Never queue another start or guess movement.
+        if not self.removing and self.operation == action and self.mode != "read":
+            self._event(f"{action} repeated as stop ({self.phase})")
+            await self.async_stop_cover()
+            return
+        await self._run(action)
 
     async def async_stop_cover(self, **kwargs):
         self._event(f"stop received ({self.phase})")

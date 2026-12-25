@@ -1046,3 +1046,72 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
             recent=(430, -1632, now - 0.2, now - 0.12))
         self.assertIn("Zu nah an der Endlage", reason)
         self.assertFalse(self.writes())
+
+    async def check_same_direction_stop(self, opening):
+        self.enable_hold()
+        self.enable_pulse("drive")
+        press = self.lift.async_open_cover if opening else self.lift.async_close_cover
+        start, first, second, stopped, target, speed, command = (
+            (2670, 2200, 2150, 2100, 40, -1632, "4600")
+            if opening else (40, 510, 560, 610, 2670, 1632, "4700"))
+        frames = iter([start, start, first, second, stopped, stopped])
+        async def read(*args):
+            position = next(frames)
+            if position == first:
+                await press()
+                await press()  # No extra impulse while the stop is pending.
+            return self.moving(position, speed if position in (first, second) else 0)
+        self.client.read_gatt_char.side_effect = read
+        await press()
+        self.assertEqual(self.writes(), [command, command])
+        self.assertEqual(self.lift.stop_result, "stationary_between")
+        self.assertTrue(self.lift.session_held)
+        self.assertTrue(any("repeated as stop" in e for e in self.lift.events))
+
+        self.inputs(stopped, stopped, target, target, target, target)
+        await press()  # After confirmed stop, the same button can resume.
+        self.assertEqual(self.writes(), [command, command, command])
+        self.client.connect.assert_awaited_once()
+        self.client.pair.assert_awaited_once()
+
+    async def test_open_button_stop_and_resume(self):
+        await self.check_same_direction_stop(True)
+
+    async def test_close_button_stop_and_resume(self):
+        await self.check_same_direction_stop(False)
+
+    async def test_repeated_direction_cancels_pending_start(self):
+        self.enable_pulse("drive")
+        self.client.connect.side_effect = self.lift.async_close_cover
+        await self.lift.async_close_cover()
+        self.assertFalse(self.writes())
+        self.client.read_gatt_char.assert_not_awaited()
+        self.assertTrue(self.lift.abort.is_set())
+        self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+
+    async def test_opposite_direction_during_motion_rejected(self):
+        self.enable_pulse("drive")
+        self.inputs(2670, 2670, 40, 40, 40, 40)
+        async def write(*args, **kwargs):
+            with self.assertRaisesRegex(HAError, "belegt"):
+                await self.lift.async_close_cover()
+        self.client.write_gatt_char.side_effect = write
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600"])
+        self.assertFalse(self.lift.abort.is_set())
+
+    async def test_repeat_while_disconnecting_ignored(self):
+        self.enable_pulse("drive")
+        self.inputs(2670, 2670, 40, 40, 40, 40)
+        async def disconnect():
+            await self.lift.async_open_cover()
+        self.client.disconnect.side_effect = disconnect
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600"])
+        self.assertFalse(self.lift.abort.is_set())
+
+    async def test_repeat_at_end_does_not_send_impulse(self):
+        self.enable_pulse("drive")
+        self.inputs(40, 40)
+        await self.lift.async_open_cover()
+        self.assertFalse(self.writes())

@@ -1,6 +1,16 @@
-# LINAK BLE TV-Lift · 1.4.1
+# LINAK BLE TV-Lift · 1.4.2
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.2
+
+Zweitastenbedienung mit `cover.open_cover` und `cover.close_cover`:
+
+- Wird derselbe Richtungsbefehl während einer laufenden Fahrt über diese Integration nochmals empfangen, wird er als Stoppanforderung behandelt. Bei aktiviertem experimentellem Impuls-Stopp gelten dieselben Bewegungs-, Zeit- und Restwegprüfungen wie für die Stopptaste. Die Integration sendet keinen zweiten Startimpuls ohne diese Prüfung.
+- Vor der Übertragung eines noch nicht ausgeführten Fahrbefehls kann derselbe Richtungsbefehl den Auftrag abbrechen. Weitere Tastendrücke während eines bereits angeforderten Stopps werden zusammengefasst. Ein entgegengesetzter Richtungsbefehl während der Fahrt bleibt gesperrt. Kein Auftrag wird vorgemerkt.
+- Nach abgeschlossenem, bestätigtem Zwischenstopp und `ready: true` kann dieselbe Taste eine neue Fahrt starten. Die separate Stopptaste bleibt verfügbar.
+- Für physische Taster je einen eindeutigen Dienstaufruf pro Tastendruck verwenden. Die Automation muss während einer laufenden Fahrt weitere Tastendrücke entgegennehmen können (z. B. `mode: parallel`). Keine automatische Wiederholung und keine parallele Aeotec- und Bluetooth-Ansteuerung. Die Standard-Cover-UI von Home Assistant kann die aktuelle Richtung während der Fahrt ausgrauen. Die Dienstaufrufe der beiden Taster sind davon unabhängig.
+- Die Stopplogik und der Bluetooth-Nachlauf bleiben unverändert experimentell bzw. optional. Nicht als Not-Aus verwenden. Bei Stoppfehlern vor Ort prüfen und für unabhängige Stoppmöglichkeit sorgen.
 
 ## Änderungen in 1.4.1
 
@@ -51,7 +61,7 @@ Bei einem Timeout vor dem Senden meldet die Integration den Abbruch im Protokoll
 ## Änderungen in 1.3.4
 
 - Ein bestätigter Zwischenhalt erscheint in Home Assistant als teilweise geöffnet. **Der Zustand `open` umfasst damit auch Zwischenpositionen.** Für vollständig geöffnet in Automationen das Attribut `limit` auf `open` prüfen. `current_position` ist der aus den beiden Endlagen geschätzte Hubanteil. Zwischenwerte werden auf 1 bis 99 % begrenzt. Es gibt keine prozentuale Zielvorgabe.
-- Das Attribut `ready` zeigt, ob die Integration frei für eine neue Fahrt ist. Es bestätigt weder Funkempfang noch mechanischen Stillstand. Während einer Fahrt kann Stopp auch bei `ready: false` angefordert werden. Vor dem Weiterfahren nach einem Zwischenhalt erst den Stillstand vor Ort und dann `ready: true` prüfen. Bei `disconnecting` wird die Verbindung noch freigegeben. Fahrbefehle während einer laufenden Aktion werden verworfen. Ein zweiter Richtungsklick wird nicht als Stopp gewertet.
+- Das Attribut `ready` zeigt, ob die Integration frei für eine neue Fahrt ist. Es bestätigt weder Funkempfang noch mechanischen Stillstand. Während einer Fahrt kann Stopp auch bei `ready: false` angefordert werden. Vor dem Weiterfahren nach einem Zwischenhalt erst den Stillstand vor Ort und dann `ready: true` prüfen. Bei `disconnecting` wird die Verbindung noch freigegeben. Fahrbefehle während einer laufenden Aktion werden verworfen. Ab 1.4.2 wird ein zweiter Befehl in derselben laufenden Richtung als Stoppanforderung behandelt.
 - `command_log` enthält die letzten zwölf Ereignisse mit UTC-Zeit. `connecting` umfasst Verbindungsaufbau und Authentifizierung, `checking_position` die Prüfung vor dem Start, `sending` den Startversuch und `monitoring` die Überwachung. `stop received` bedeutet Eingang in der Integration. `rejected: busy` bedeutet, dass ein Befehl während einer laufenden Aktion abgewiesen wurde. `standalone_stop` versucht nur den bisherigen separaten Stopp. Das Protokoll wird beim Neuladen zurückgesetzt.
 - Ein manueller Stopp, der während der Positionsabfrage ankommt, wird vor der Prüfung auf fehlenden Fortschritt berücksichtigt. Ein erfolgreicher Stopp oder eine zuverlässige Weiterfahrt am echten Lift ist damit nicht garantiert. Die Zeitgrenzen für den Impuls bleiben unverändert.
 
@@ -137,4 +147,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.1 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.2 aus.
