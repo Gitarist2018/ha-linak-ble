@@ -195,6 +195,15 @@ class Lift(CoverEntity):
                 client = await stack.enter_async_context(self._connect(
                     abort, deadline=deadline, stop=action == "stop",
                 ))
+                if self.mode == "direct" and driving and not abort.is_set() and not self.removing:
+                    # Confirm the newly authenticated GATT link with one read.
+                    # The returned position must never select or suppress a direction.
+                    # A held session was already prepared/read, so skip this on reuse.
+                    self.set_phase("direct_priming")
+                    started = loop.time()
+                    async with asyncio.timeout_at(deadline):
+                        await sample(client)
+                    self._event(f"direct link verified · {round((loop.time() - started) * 1000)} ms")
             yield client
             seconds = (DIRECT_HOLD_SECONDS if self.mode == "direct"
                        else self.options.get("keep_alive", 0))

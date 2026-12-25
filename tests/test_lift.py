@@ -1132,8 +1132,9 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.lift = cover.Lift(self.entry)
         self.lift.hass = None
         self.enable_hold()
+        self.client.read_gatt_char.return_value = struct.pack("<Hh", 2670, 0)
 
-    async def test_direct_single_pulse_per_button_without_read(self):
+    async def test_direct_primes_once_and_sends_one_pulse_per_button(self):
         self.enable_direct()
         self.assertEqual(self.lift._attr_supported_features, Feature.OPEN | Feature.CLOSE)
         self.assertTrue(self.lift._attr_assumed_state)
@@ -1145,9 +1146,69 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.writes(), ["4600", "4600", "4600", "4700"])
         self.client.connect.assert_awaited_once()
         self.client.pair.assert_awaited_once()
-        self.client.read_gatt_char.assert_not_awaited()
+        self.client.read_gatt_char.assert_awaited_once()
         self.assertTrue(self.lift.session_held)
         self.assertTrue(self.lift._attr_extra_state_attributes["ready"])
+
+    async def test_direct_priming_is_serial_and_ignores_position_value(self):
+        self.enable_direct()
+        entered, gate = asyncio.Event(), asyncio.Event()
+        async def handshake_read(*args):
+            self.client.pair.assert_awaited_once()
+            self.assertFalse(self.writes())
+            entered.set()
+            await gate.wait()
+            return struct.pack("<Hh", 65535, -12)
+        self.client.read_gatt_char.side_effect = handshake_read
+        command = asyncio.create_task(self.lift.async_open_cover())
+        await entered.wait()
+        self.assertEqual(self.lift.phase, "direct_priming")
+        with self.assertRaisesRegex(HAError, "belegt"):
+            await self.lift.async_open_cover()
+        self.assertFalse(self.writes())
+        gate.set()
+        await command
+        self.assertEqual(self.writes(), ["4600"])
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        self.client.read_gatt_char.assert_awaited_once()
+
+    async def test_direct_priming_failure_never_sends_pulse(self):
+        self.enable_direct()
+        self.inputs(TimeoutError())
+        with self.assertRaisesRegex(HAError, "Kein Impuls"):
+            await self.lift.async_open_cover()
+        self.assertFalse(self.writes())
+        self.assertFalse(self.lift.session_held)
+        self.client.disconnect.assert_awaited_once()
+        self.inputs(2670)
+        await self.lift.async_open_cover()
+        self.assertEqual(self.writes(), ["4600"])
+        self.assertEqual(self.client.connect.await_count, 2)
+
+    async def test_direct_slow_priming_prepares_without_late_pulse(self):
+        self.enable_direct()
+        async def slow_read(*args):
+            await real_sleep(0.10)
+            return struct.pack("<Hh", 2670, 0)
+        self.client.read_gatt_char.side_effect = slow_read
+        with patch.object(cover, "DIRECT_START_SECONDS", 0.05):
+            with self.assertRaisesRegex(HAError, "Kein Impuls"):
+                await self.lift.async_close_cover()
+        self.assertFalse(self.writes())
+        self.assertTrue(self.lift.session_held)
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4700"])
+        self.client.read_gatt_char.assert_awaited_once()
+
+    async def test_direct_fresh_connection_after_release_primes_again(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        await self.lift.release_session()
+        await self.lift.async_close_cover()
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        self.assertEqual(self.client.read_gatt_char.await_count, 2)
+        self.assertEqual(self.client.connect.await_count, 2)
 
     async def test_direct_post_read_reports_actual_position(self):
         self.enable_direct()
@@ -1180,7 +1241,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         await press
         self.assertEqual(self.writes(), ["4600", "4600"])
         self.client.connect.assert_awaited_once()
-        self.client.read_gatt_char.assert_awaited_once()
+        self.assertEqual(self.client.read_gatt_char.await_count, 2)
 
     async def test_direct_read_expiry_never_queues_pulse(self):
         self.enable_direct()
@@ -1213,7 +1274,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
                 cover, "DIRECT_START_SECONDS", 0.24):
             await self.lift.async_open_cover()
         self.assertEqual(self.writes(), ["4600"])
-        self.client.read_gatt_char.assert_not_awaited()
+        self.client.read_gatt_char.assert_awaited_once()
         self.client.connect.assert_awaited_once()
         self.assertTrue(self.lift.session_held)
         await self.lift.async_open_cover()
@@ -1255,7 +1316,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct_background_read_timer(self):
         self.enable_direct()
-        self.inputs(40, 40, 40, 40)
+        self.inputs(40, 40, 40, 40, 40)
         with patch.object(cover, "DIRECT_READ_INTERVAL", 0.03), patch.object(
                 cover, "DIRECT_HOLD_SECONDS", 0.12):
             await self.lift.async_open_cover()
