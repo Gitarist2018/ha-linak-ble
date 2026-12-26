@@ -1,6 +1,7 @@
 // Modified 2026-12-25: optional per-peer default MTU compatibility policy.
 #include "bluetooth_connection_bluedroid.h"
 #include "mtu_exceptions.h"
+#include "mtu_dynamic.h"
 
 #if defined(USE_ESP32_BLE) && defined(USE_BLE_GATT_CLIENT)
 
@@ -733,11 +734,15 @@ bool BluedroidGattClient::gattc_event_handler(esp_gattc_cb_event_t event, esp_ga
       if (this->state() != ClientState::CONNECTING)
         break;
       this->conn_id_ = param->connect.conn_id;
-#ifdef LINAK_BLE_SKIP_MTU_ADDRESSES
+#if defined(LINAK_BLE_SKIP_MTU_ADDRESSES) || defined(LINAK_BLE_DYNAMIC_MTU)
       // An explicitly configured peer uses the mandatory default ATT MTU.
       // No CFG_MTU_EVT will be requested. Reuse the existing OPEN_EVT
       // fallback, which still waits for successful service discovery.
-      if (skip_mtu_exchange_for_peer(param->connect.remote_bda)) {
+      bool skip_mtu = skip_mtu_exchange_for_peer(param->connect.remote_bda);
+#ifdef LINAK_BLE_DYNAMIC_MTU
+      skip_mtu = skip_mtu || dynamic_mtu_policy.contains(mtu_mac_key(param->connect.remote_bda));
+#endif
+      if (skip_mtu) {
         this->mtu_failed_ = true;
         ESP_LOGI(TAG, "[%d] MTU exchange skipped for configured peer (mtu=%u)", this->connection_index_,
                  ble_device_base::DEFAULT_ATT_MTU);

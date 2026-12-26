@@ -45,6 +45,7 @@ int main() { return 0; }
                     and n.name in ('_validate_mtu_exceptions', 'to_code')]
         cg = SimpleNamespace(add_define=Mock(), RawExpression=lambda s: s)
         context = {'ConfigType': dict, 'CONF_SKIP_MTU_EXCHANGE': 'skip_mtu_exchange',
+                   'CONF_DYNAMIC_MTU': 'dynamic_mtu_exceptions',
                    '__version__': '2026.12.2', 'CORE': SimpleNamespace(is_esp32=True),
                    'cv': SimpleNamespace(Invalid=ValueError), 'cg': cg}
         exec(compile(ast.Module(body=selected, type_ignores=[]), '<policy>', 'exec'), context)
@@ -57,6 +58,8 @@ int main() { return 0; }
         cg.add_define.reset_mock()
         asyncio.run(context['to_code']({'skip_mtu_exchange': []}))
         cg.add_define.assert_not_called()
+        asyncio.run(context['to_code']({'skip_mtu_exchange': [], 'dynamic_mtu_exceptions': True}))
+        cg.add_define.assert_called_once_with('LINAK_BLE_DYNAMIC_MTU')
         context['CORE'].is_esp32 = False
         with self.assertRaises(ValueError):
             context['_validate_mtu_exceptions'](args)
@@ -68,8 +71,10 @@ int main() { return 0; }
     def test_skip_reuses_existing_open_event_fallback(self):
         cpp = (COMPONENT / 'bluetooth_connection_bluedroid.cpp').read_text()
         connect = cpp.split('case ESP_GATTC_CONNECT_EVT:', 1)[1].split('case ESP_GATTC_OPEN_EVT:', 1)[0]
-        policy = connect.split('#ifdef LINAK_BLE_SKIP_MTU_ADDRESSES', 1)[1].split('#endif', 1)[0]
-        self.assertIn('if (skip_mtu_exchange_for_peer(param->connect.remote_bda))', policy)
+        policy = connect.split('#if defined(LINAK_BLE_SKIP_MTU_ADDRESSES)', 1)[1].split('// MTU request here', 1)[0]
+        self.assertIn('skip_mtu_exchange_for_peer(param->connect.remote_bda)', policy)
+        self.assertIn('dynamic_mtu_policy.contains(mtu_mac_key(param->connect.remote_bda))', policy)
+        self.assertIn('if (skip_mtu)', policy)
         self.assertIn('this->mtu_failed_ = true;', policy)
         self.assertIn('break;', policy)
         self.assertNotIn('esp_ble_gattc_send_mtu_req(', policy)

@@ -1,0 +1,33 @@
+# Optional package for ESPHome 2026.12.2, ESP32/Bluedroid.
+# Add to an EXISTING working Bluetooth proxy configuration; it adds no Wi-Fi or BLE settings.
+external_components:
+  - source:
+      type: git
+      url: https://github.com/Gitarist2018/ha-linak-ble
+      ref: esphome-mtu-dynamic-2026.12.2-v1
+      path: firmware/components
+    components: [bluetooth_connection]
+    refresh: never
+
+bluetooth_connection:
+  dynamic_mtu_exceptions: true
+
+esphome:
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            esphome::bluetooth_connection::dynamic_mtu_policy.setup();
+
+api:
+  actions:
+    - action: linak_mtu_v1
+      supports_response: only
+      variables:
+        operation: string
+        address: string
+        adapter: string
+      then:
+        - api.respond:
+            data: |-
+              esphome::bluetooth_connection::dynamic_mtu_policy.respond(root, operation, address, adapter);

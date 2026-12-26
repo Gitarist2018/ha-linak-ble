@@ -202,6 +202,7 @@ FILTER_SOURCE_FILES = filter_source_files_from_platform(SOURCE_FILE_FRAMEWORKS)
 
 # Modified 2026-12-25: local compatibility extension (ESPHome 2026.12.2 only).
 CONF_SKIP_MTU_EXCHANGE = "skip_mtu_exchange"
+CONF_DYNAMIC_MTU = "dynamic_mtu_exceptions"
 
 
 def _validate_mtu_exceptions(config: ConfigType) -> ConfigType:
@@ -210,18 +211,23 @@ def _validate_mtu_exceptions(config: ConfigType) -> ConfigType:
             "This Bluetooth connection override requires exactly ESPHome 2026.12.2. "
             "Remove the override before upgrading ESPHome."
         )
-    if config[CONF_SKIP_MTU_EXCHANGE] and not CORE.is_esp32:
+    if (config[CONF_SKIP_MTU_EXCHANGE] or config.get(CONF_DYNAMIC_MTU, False)) and not CORE.is_esp32:
         raise cv.Invalid("skip_mtu_exchange is only supported on ESP32")
     return config
 
 
 CONFIG_SCHEMA = cv.All(
-    cv.Schema({cv.Optional(CONF_SKIP_MTU_EXCHANGE, default=[]): cv.ensure_list(cv.mac_address)}),
+    cv.Schema({
+        cv.Optional(CONF_SKIP_MTU_EXCHANGE, default=[]): cv.ensure_list(cv.mac_address),
+        cv.Optional(CONF_DYNAMIC_MTU, default=False): cv.boolean,
+    }),
     _validate_mtu_exceptions,
 )
 
 
 async def to_code(config: ConfigType) -> None:
+    if config.get(CONF_DYNAMIC_MTU, False):
+        cg.add_define("LINAK_BLE_DYNAMIC_MTU")
     addresses = config[CONF_SKIP_MTU_EXCHANGE]
     if addresses:
         values = ", ".join(str(address.as_hex) for address in addresses)
