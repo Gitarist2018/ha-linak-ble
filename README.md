@@ -1,6 +1,10 @@
-# LINAK BLE TV-Lift · 1.4.13
+# LINAK BLE TV-Lift · 1.4.14
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.14
+
+Das Modline-Originalmotiv erscheint jetzt auf hellgrauem Hintergrund wie auf der gewünschten Vorlage. Ausschließlich das Markenbild wurde optisch angepasst.
 
 ## Änderungen in 1.4.13
 
