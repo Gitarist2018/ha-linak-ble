@@ -172,6 +172,11 @@ class Lift(CoverEntity):
             report=self._event if self.mode == "direct" else None,
         )
 
+    def _hold_seconds(self):
+        if self.mode == "direct":
+            return self.options.get("direct_keep_alive", DIRECT_HOLD_SECONDS)
+        return self.options.get("keep_alive", 0)
+
     @asynccontextmanager
     async def _session(self, action, deadline, *, abort=None):
         """Transfer ownership of an authenticated connection between explicit commands."""
@@ -208,8 +213,7 @@ class Lift(CoverEntity):
                         await sample(client)
                     self._event(f"direct link verified · {round((loop.time() - started) * 1000)} ms")
             yield client
-            seconds = (DIRECT_HOLD_SECONDS if self.mode == "direct"
-                       else self.options.get("keep_alive", 0))
+            seconds = self._hold_seconds()
             retain = (driving and self.phase in ("confirming", "prepared")
                       and self.stop_result not in ("pulse_skipped", "pulse_unconfirmed"))
             retain = retain or (diagnostic and self.phase == "prepared")
@@ -353,7 +357,7 @@ class Lift(CoverEntity):
                 result = (f"Position authentifiziert gelesen. Rohwert {value}, "
                           f"Bewegungswert {speed}, Endlage {self._attr_extra_state_attributes['limit']}.")
             if self._held is not None:
-                seconds = DIRECT_HOLD_SECONDS if self.mode == "direct" else self.options.get("keep_alive", 0)
+                seconds = self._hold_seconds()
                 result += (f"\n\nVerbindung für {seconds:g} Sekunden "
                            "für einen neuen Befehl bereit.")
             return result

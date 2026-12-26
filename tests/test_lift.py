@@ -1402,6 +1402,49 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.lift.session_held)
         self.client.disconnect.assert_awaited_once()
 
+    async def test_direct_hold_default_is_independent_of_test_hold(self):
+        self.enable_direct()
+        self.lift.options["keep_alive"] = 0
+        await self.lift.async_open_cover()
+        self.assertTrue(self.lift.session_held)
+        self.assertAlmostEqual(self.lift._held[2] - asyncio.get_running_loop().time(), 45, delta=1)
+        self.assertTrue(any("session held 45s" in e for e in self.lift.events))
+
+    async def test_direct_hold_configured_duration_restarts_on_next_command(self):
+        self.enable_direct()
+        self.lift.options["direct_keep_alive"] = 90
+        await self.lift.async_open_cover()
+        first_deadline = self.lift._held[2]
+        await self.lift.async_close_cover()
+        self.assertGreater(self.lift._held[2], first_deadline)
+        self.assertAlmostEqual(self.lift._held[2] - asyncio.get_running_loop().time(), 90, delta=1)
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        self.client.connect.assert_awaited_once()
+
+    async def test_direct_hold_zero_disables_post_command_polling(self):
+        self.enable_direct()
+        self.lift.options["direct_keep_alive"] = 0
+        await self.lift.async_open_cover()
+        self.assertFalse(self.lift.session_held)
+        self.assertIsNone(self.lift._direct_timer)
+        self.client.read_gatt_char.assert_awaited_once()
+        self.client.disconnect.assert_awaited_once()
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_direct_diagnostic_reports_configured_hold(self):
+        self.enable_direct()
+        self.lift.options["direct_keep_alive"] = 90
+        result = await self.lift.diagnostic_read()
+        self.assertIn("90 Sekunden", result)
+        self.assertTrue(self.lift.session_held)
+        self.assertFalse(self.writes())
+
+    async def test_direct_hold_does_not_change_monitored_mode(self):
+        self.enable_hold(15)
+        self.lift.options["direct_keep_alive"] = 90
+        await self.hold_after_open()
+        self.assertAlmostEqual(self.lift._held[2] - asyncio.get_running_loop().time(), 15, delta=1)
+
     async def test_direct_hold_timer_disconnects_without_write(self):
         self.enable_direct()
         with patch.object(cover, "DIRECT_HOLD_SECONDS", 0.05):

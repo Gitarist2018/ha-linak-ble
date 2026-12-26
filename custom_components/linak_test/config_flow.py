@@ -86,7 +86,9 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
                 errors["source"] = "proxy_not_seen"
             elif (requested != current or requested_name != current_name
                   or user_input.get("mtu_mode", self.config_entry.options.get("mtu_mode", DEFAULT_MODE))
-                  != self.config_entry.options.get("mtu_mode", DEFAULT_MODE)) and (
+                  != self.config_entry.options.get("mtu_mode", DEFAULT_MODE)
+                  or user_input.get("direct_keep_alive", self.config_entry.options.get("direct_keep_alive", 45))
+                  != self.config_entry.options.get("direct_keep_alive", 45)) and (
                 getattr(runtime, "busy", False) or getattr(lift, "session_held", False)
             ):
                 errors["base"] = "proxy_busy"
@@ -116,7 +118,7 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
         for key, default, low, high in (
             ("opened", 40, 0, 65534), ("closed", 2670, 0, 65534),
             ("tolerance", 5, 0, 100), ("interval", 0, 0, 3600),
-            ("keep_alive", 0, 0, 30),
+            ("direct_keep_alive", 45, 0, 120), ("keep_alive", 0, 0, 30),
         ):
             schema[vol.Required(key, default=opts.get(key, default))] = vol.All(
                 vol.Coerce(int), vol.Range(min=low, max=high)

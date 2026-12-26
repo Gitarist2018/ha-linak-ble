@@ -50,6 +50,28 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
             NS(scanner=NS(source="apollo", name="Apollo"), advertisement=NS(rssi=-90)),
         ]
 
+    async def test_direct_hold_defaults_and_independent_setting(self):
+        with patch.object(vol, "Required", wraps=vol.Required) as required, patch.object(
+            vol, "Range", wraps=vol.Range
+        ) as ranges:
+            await self.flow.async_step_init()
+            required.assert_any_call("direct_keep_alive", default=45)
+            required.assert_any_call("keep_alive", default=0)
+            ranges.assert_any_call(min=0, max=120)
+            ranges.assert_any_call(min=0, max=30)
+        for seconds in (0, 90, 120):
+            result = await self.flow.async_step_init({**self.entry.options, "direct_keep_alive": seconds})
+            self.assertEqual(result["type"], "entry")
+            self.assertEqual(result["data"]["direct_keep_alive"], seconds)
+            self.assertEqual(result["data"]["keep_alive"], 0)
+
+    async def test_direct_hold_changes_rejected_while_busy_or_held(self):
+        for busy, held in [(True, False), (False, True)]:
+            self.entry.runtime_data.busy = busy
+            self.entry.runtime_data.lift.session_held = held
+            result = await self.flow.async_step_init({**self.entry.options, "direct_keep_alive": 90})
+            self.assertEqual(result["errors"], {"base": "proxy_busy"})
+
     async def test_mtu_settings_and_copyable_package(self):
         result = await self.flow.async_step_init()
         self.assertEqual(result["data_schema"]["mtu_mode"]["options"],
