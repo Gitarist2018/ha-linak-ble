@@ -53,6 +53,7 @@ modules = {
     "homeassistant.components.sensor": NS(SensorEntity=FakeSensorEntity, SensorDeviceClass=NS(ENUM="enum")),
     "homeassistant.components.cover": NS(CoverEntity=FakeCoverEntity, CoverEntityFeature=Feature),
     "homeassistant.exceptions": NS(HomeAssistantError=HAError),
+    "homeassistant.helpers.entity": NS(EntityCategory=NS(DIAGNOSTIC="diagnostic")),
     "homeassistant.helpers.event": NS(async_track_time_interval=Mock()),
     "homeassistant.helpers.storage": NS(Store=Mock(side_effect=lambda *a, **k: NS(
         async_load=AsyncMock(return_value=None), async_delay_save=Mock(), async_save=AsyncMock()))),
@@ -91,6 +92,19 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
 
     def writes(self):
         return [c.args[1].hex() for c in self.client.write_gatt_char.await_args_list]
+
+    async def test_mtu_sensor_does_not_change_position_entity(self):
+        self.runtime.mtu_status = {"state": "active", "confirmed": True, "persisted": True}
+        self.runtime.mtu_listeners = set()
+        entity = sensor.MtuStatus(self.entry)
+        self.assertEqual(entity.entity_id, "sensor.maennertraum_mtu_status")
+        self.assertEqual(entity.native_value, "active")
+        self.assertEqual(entity.extra_state_attributes, {"confirmed": True, "persisted": True})
+        await entity.async_added_to_hass()
+        self.assertEqual(len(self.runtime.mtu_listeners), 1)
+        entity.remove_callback()
+        self.assertFalse(self.runtime.mtu_listeners)
+        self.assertEqual(sensor.LiftPosition(self.entry).entity_id, "sensor.maennertraum_position")
 
     async def test_display_name_and_entity_identity(self):
         old_position = sensor.LiftPosition(self.entry)

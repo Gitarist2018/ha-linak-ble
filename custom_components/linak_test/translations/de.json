@@ -20,7 +20,7 @@
     "step": {
       "init": {
         "title": "TV-Lift",
-        "description": "Nur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Bluetooth ist kein Not-Aus. Intervall 0 deaktiviert die Abfrage. Direkte Tastensteuerung liest bei neuer Verbindung einmal die Position zur Verbindungsprüfung, sendet anschließend je Tastendruck einen Richtungsimpuls und hält die Verbindung 45 s. Der Positionswert beeinflusst den Impuls nicht. Weitere Positionswerte werden anschließend gelesen. Die separate Stoppfunktion ist in diesem Modus deaktiviert.",
+        "description": "Nur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Bluetooth ist kein Not-Aus. Intervall 0 deaktiviert die Abfrage. Direkte Tastensteuerung liest bei neuer Verbindung einmal die Position zur Verbindungsprüfung, sendet anschließend je Tastendruck einen Richtungsimpuls und hält die Verbindung 45 s. Der Positionswert beeinflusst den Impuls nicht. Weitere Positionswerte werden anschließend gelesen. Die separate Stoppfunktion ist in diesem Modus deaktiviert.\n\n**Optionale MTU-Optimierung** (Statuscode: {mtu_status}). Der normale ESPHome-Bluetooth-Proxy funktioniert weiterhin. Für automatische Ausnahmen auf ESP32 mit ESPHome 2026.12.2 den folgenden YAML-Zusatz in die vorhandene Konfiguration einfügen (vorhandenen packages-Block erweitern). Alten statischen bluetooth_connection-Override vorher entfernen.\n\n```yaml\n{mtu_yaml}\n```\n\nErst validieren und kompilieren, dann per OTA installieren. Die Integration synchronisiert danach die MAC automatisch; der Diagnosesensor „MTU-Status“ zeigt die Bestätigung. „Standard“ entfernt nur dynamische Ausnahmen. Alte statische Firmware ist nicht automatisch erkennbar. [Firmware-Anleitung](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
         "data": {
           "lift_name": "Name des Lifts",
           "source": "Bluetooth-Proxy",
@@ -30,10 +30,12 @@
           "closed": "Rohwert geschlossen",
           "tolerance": "Toleranz je Endlage (Rohwerte)",
           "keep_alive": "Bluetooth-Nachlauf nach Fahrt (0–30 Sekunden, 0 = sofort trennen)",
-          "interval": "Abfrageintervall (0 oder 60–3600 Sekunden)"
+          "interval": "Abfrageintervall (0 oder 60–3600 Sekunden)",
+          "mtu_mode": "MTU-Optimierung"
         },
         "data_description": {
-          "lift_name": "Anzeigename des Lifts und Positionssensors. Bestehende Entitäts-IDs bleiben unverändert."
+          "lift_name": "Anzeigename des Lifts und Positionssensors. Bestehende Entitäts-IDs bleiben unverändert.",
+          "mtu_mode": "Automatisch: kompatiblen Proxy konfigurieren. Erzwingen: wie automatisch, aber fehlende Unterstützung als Diagnose melden (Fahrbefehle bleiben möglich). Standard: dynamische Ausnahme entfernen; statische Ausnahmen müssen in der Firmware entfernt werden."
         }
       }
     },
@@ -53,6 +55,13 @@
         "drive": "Fahrt mit Positionsüberwachung",
         "direct": "Direkte Tastensteuerung (experimentell)"
       }
+    },
+    "mtu_mode": {
+      "options": {
+        "auto": "Automatisch (empfohlen)",
+        "skip": "MTU überspringen (Unterstützung erwartet)",
+        "standard": "Standardverhalten"
+      }
     }
   },
   "entity": {
@@ -63,6 +72,22 @@
           "open": "Geöffnet",
           "closed": "Geschlossen",
           "between": "Teilweise geöffnet"
+        }
+      },
+      "mtu_status": {
+        "name": "{lift_name} MTU-Status",
+        "state": {
+          "pending": "Warte auf Bestätigung",
+          "active": "Dynamische Ausnahme aktiv",
+          "static_active": "Statische Ausnahme aktiv",
+          "standard": "Standard bestätigt",
+          "static_override": "Statische Ausnahme weiterhin aktiv",
+          "not_detected": "Standard/alte Firmware – nicht erkannt",
+          "required_unavailable": "Optimierte Firmware nicht erreichbar",
+          "standard_unverified": "Standard gewählt – nicht verifiziert",
+          "not_applicable": "Nicht anwendbar",
+          "ambiguous": "Proxy nicht eindeutig",
+          "error": "Synchronisierungsfehler"
         }
       }
     }

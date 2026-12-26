@@ -23,13 +23,35 @@ def selected_route(entry):
 
 
 async def async_setup_entry(hass, entry):
-    entry.runtime_data = SimpleNamespace(busy=False, lift=None, position_listeners=set())
+    from .mtu import manage_policy
+
+    entry.runtime_data = SimpleNamespace(
+        busy=False, lift=None, position_listeners=set(), mtu_listeners=set(),
+        mtu_status={"state": "pending"}, mtu_task=None,
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.runtime_data.mtu_task = entry.async_create_background_task(
+        hass, manage_policy(hass, entry), "linak_mtu_policy"
+    )
     return True
 
 
 async def async_unload_entry(hass, entry):
+    import asyncio
+
+    task = entry.runtime_data.mtu_task
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     lift = entry.runtime_data.lift
     if lift:
         await lift.shutdown()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass, entry):
+    """Best-effort removal of this lift's dynamic exception on reachable proxies."""
+    from .mtu import reconcile
+
+    route = selected_route(entry)
+    await reconcile(hass, route["address"], route["source"], "standard")

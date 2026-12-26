@@ -1,6 +1,30 @@
-# LINAK BLE TV-Lift · 1.4.10
+# LINAK BLE TV-Lift · 1.4.11
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.11
+
+**Optionale dynamische MTU-Optimierung:** Die Optionen (Zahnrad) enthalten den kopierbaren
+YAML-Paketeintrag, Installationshinweise und eine Auswahl Automatisch/MTU überspringen/Standard.
+Ein eigener Diagnosesensor zeigt den zuletzt bestätigten Zustand, Proxy-MAC, Firmware-Version,
+Tabellenbelegung und Persistenz. Kein Eingriff in Fahrbefehle, Authentifizierung, Stopp, Position
+oder Nachlauf. Standard-ESPHome-Proxys funktionieren wie bisher. Die ältere statische Firmware
+bleibt nutzbar, meldet sich aber nicht über die neue API. Die Funktion ist experimentell.
+
+Für ESPHome **2026.12.2**, ESP32/Bluedroid, ergänze im bestehenden YAML:
+
+```yaml
+packages:
+  linak_mtu: github://Gitarist2018/ha-linak-ble/firmware/linak-mtu.yaml@esphome-mtu-dynamic-2026.12.2-v1
+```
+
+Vorhandenen packages-Block erweitern. Den bisherigen statischen MTU-Override zuerst entfernen.
+Validieren und kompilieren, erst danach per OTA flashen. Firmware wird separat versioniert:
+[Anleitung Firmware 1.0.0](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).
+Eine Bestätigung erfolgt erst auf Antwort des eindeutig identifizierten Bluetooth-Proxys.
+Bei fehlender Unterstützung bleibt der normale Verbindungsaufbau möglich. Keine MAC in YAML,
+kein LINAK-Stromreset nötig. Statische Ausnahmen werden nicht von der Integration gelöscht.
+Updates der Firmware müssen getrennt vom Integrationsupdate getestet werden.
 
 ## Änderungen in 1.4.10
 

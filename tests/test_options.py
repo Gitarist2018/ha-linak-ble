@@ -50,6 +50,22 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
             NS(scanner=NS(source="apollo", name="Apollo"), advertisement=NS(rssi=-90)),
         ]
 
+    async def test_mtu_settings_and_copyable_package(self):
+        result = await self.flow.async_step_init()
+        self.assertEqual(result["data_schema"]["mtu_mode"]["options"],
+                         ["auto", "skip", "standard"])
+        self.assertIn("packages:", result["description_placeholders"]["mtu_yaml"])
+        self.assertIn("linak-mtu.yaml@esphome-mtu-dynamic-2026.12.2-v1",
+                      result["description_placeholders"]["mtu_yaml"])
+        result = await self.flow.async_step_init({**self.entry.options, "mtu_mode": "standard"})
+        self.assertEqual(result["type"], "entry")
+        self.assertEqual(result["data"]["mtu_mode"], "standard")
+
+    async def test_mtu_change_during_held_session_is_rejected(self):
+        self.entry.runtime_data.lift.session_held = True
+        result = await self.flow.async_step_init({**self.entry.options, "mtu_mode": "standard"})
+        self.assertEqual(result["errors"], {"base": "proxy_busy"})
+
     async def test_old_offline_and_new_visible(self):
         result = await self.flow.async_step_init()
         self.assertEqual(result["data_schema"]["source"]["options"], [

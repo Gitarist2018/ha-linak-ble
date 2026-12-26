@@ -9,6 +9,7 @@ from homeassistant.components import bluetooth
 from homeassistant.helpers import selector
 from homeassistant.util import slugify
 from . import DEFAULT_LIFT_NAME, DOMAIN, lift_name, selected_route
+from .mtu import DEFAULT_MODE, PACKAGE_YAML
 
 class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
@@ -83,7 +84,9 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
                 errors["lift_name"] = "invalid_lift_name"
             elif requested not in choices:
                 errors["source"] = "proxy_not_seen"
-            elif (requested != current or requested_name != current_name) and (
+            elif (requested != current or requested_name != current_name
+                  or user_input.get("mtu_mode", self.config_entry.options.get("mtu_mode", DEFAULT_MODE))
+                  != self.config_entry.options.get("mtu_mode", DEFAULT_MODE)) and (
                 getattr(runtime, "busy", False) or getattr(lift, "session_held", False)
             ):
                 errors["base"] = "proxy_busy"
@@ -107,6 +110,8 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
             vol.Required("mode", default=opts.get("mode", "read")):
                 selector.SelectSelector({"options": ["read", "test", "drive", "direct"], "translation_key": "mode"}),
             vol.Required("pulse_stop", default=opts.get("pulse_stop", False)): bool,
+            vol.Required("mtu_mode", default=opts.get("mtu_mode", DEFAULT_MODE)):
+                selector.SelectSelector({"options": ["auto", "skip", "standard"], "translation_key": "mtu_mode"}),
         }
         for key, default, low, high in (
             ("opened", 40, 0, 65534), ("closed", 2670, 0, 65534),
@@ -116,4 +121,10 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
             schema[vol.Required(key, default=opts.get(key, default))] = vol.All(
                 vol.Coerce(int), vol.Range(min=low, max=high)
             )
-        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema), errors=errors)
+        runtime = getattr(self.config_entry, "runtime_data", None)
+        status = getattr(runtime, "mtu_status", {})
+        return self.async_show_form(
+            step_id="init", data_schema=vol.Schema(schema), errors=errors,
+            description_placeholders={"mtu_status": status.get("state", "pending"),
+                                      "mtu_yaml": PACKAGE_YAML},
+        )

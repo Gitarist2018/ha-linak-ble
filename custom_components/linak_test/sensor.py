@@ -1,10 +1,11 @@
 """Persistent last measured stationary position for simple automations."""
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.helpers.entity import EntityCategory
 from . import lift_name, lift_object_id
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([LiftPosition(entry)])
+    async_add_entities([LiftPosition(entry), MtuStatus(entry)])
 
 
 class LiftPosition(SensorEntity):
@@ -53,3 +54,38 @@ class LiftPosition(SensorEntity):
             ),
             "measured_at": lift.last_known.get("last_known_at"),
         }
+
+
+class MtuStatus(SensorEntity):
+    """Diagnostic state, independent of the persistent position sensor."""
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "mtu_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [
+        "pending", "active", "static_active", "standard", "static_override",
+        "not_detected", "required_unavailable", "standard_unverified",
+        "not_applicable", "ambiguous", "error",
+    ]
+    _attr_should_poll = False
+
+    def __init__(self, entry):
+        self.entry = entry
+        self._attr_translation_placeholders = {"lift_name": lift_name(entry)}
+        self.entity_id = f"sensor.{lift_object_id(entry)}_mtu_status"
+        self._attr_unique_id = entry.entry_id + "_mtu_status"
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        listeners = self.entry.runtime_data.mtu_listeners
+        notify = self.async_write_ha_state
+        listeners.add(notify)
+        self.async_on_remove(lambda: listeners.discard(notify))
+
+    @property
+    def native_value(self):
+        return self.entry.runtime_data.mtu_status.get("state", "pending")
+
+    @property
+    def extra_state_attributes(self):
+        return {k: v for k, v in self.entry.runtime_data.mtu_status.items() if k != "state"}
