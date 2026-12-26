@@ -19,8 +19,8 @@
   "options": {
     "step": {
       "init": {
-        "title": "LINAK Remote Control – Choose mode",
-        "description": "**Recommended: Direct button control.** This mirrors the two direction buttons of the original remote. After a brief position read to verify a new connection, each button press sends exactly one direction pulse. Pressing the same direction again during travel requests a stop if the LINAK controller supports this button behaviour. The controller itself determines movement and end positions. Position is read afterwards and does not determine the pulse. The Bluetooth link is held after each direction pulse for the configured duration (default: 45 s). Separate stop is disabled in this mode.\n\n**Diagnostics and test modes:** Position reading only sends no movement commands. Both test modes actively monitor motion. The direction test starts the stop check after 0.4 s. Experimental pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Interval 0 disables periodic polling.\n\nOperate under supervision with clear travel and independent stop control. Bluetooth is not an emergency stop.\n\nSelect a mode. The next step only shows the settings relevant to it.",
+        "title": "LINAK BLE Remote Control – Choose mode",
+        "description": "**Recommended: Direct button control.** This mirrors the two direction buttons of the original remote. After a brief position read to verify a new connection, each button press sends exactly one direction pulse. Pressing the same direction again during travel requests a stop if the LINAK controller supports this button behaviour. The controller itself determines movement and end positions. Position is read afterwards and does not determine the pulse. The Bluetooth link is held after each direction pulse for the configured duration (default: 45 s). Separate stop is disabled in this mode.\n\n**Diagnostics and test modes:** Position reading only sends no movement commands. Both test modes actively monitor motion. The direction test starts the stop check after 0.4 s. Experimental pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Interval 0 disables only additional periodic position reads.\n\nOperate under supervision with clear travel and independent stop control. Bluetooth is not an emergency stop.\n\nSelect a mode. The next step only shows the settings relevant to it.",
         "data": {
           "mode": "Mode"
         },
@@ -29,17 +29,17 @@
         }
       },
       "profile": {
-        "title": "LINAK Remote Control – Settings",
-        "description": "Only settings for the selected mode appear here. Values from other modes are retained. Interval 0 disables periodic polling.\n\n**Optional MTU optimisation** (status code: {mtu_status}). The standard ESPHome Bluetooth proxy still works. For automatic exceptions on ESP32 with ESPHome 2026.12.2, add the following YAML to the existing configuration (extend the existing packages block). Remove the old static bluetooth_connection override first.\n\n```yaml\n{mtu_yaml}\n```\n\nValidate and compile before installing via OTA. The integration then synchronises the MAC automatically; the MTU status diagnostic sensor shows confirmation. Standard removes only dynamic exceptions. Old static firmware cannot be detected automatically. [Firmware guide](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
+        "title": "LINAK BLE Remote Control – Settings",
+        "description": "Only settings for the selected mode appear here. Values from other modes are retained. Additional periodic position polling is independent of automatic reads after a movement command. At 0, no additional periodic reads are made.\n\n**Optional MTU optimisation** (status code: {mtu_status}). The standard ESPHome Bluetooth proxy still works. For automatic exceptions on ESP32 with ESPHome 2026.12.2, add the following YAML to the existing configuration (extend the existing packages block). Remove the old static bluetooth_connection override first.\n\n```yaml\n{mtu_yaml}\n```\n\nValidate and compile before installing via OTA. The integration then synchronises the MAC automatically; the MTU status diagnostic sensor shows confirmation. Standard removes only dynamic exceptions. Old static firmware cannot be detected automatically. [Firmware guide](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
         "data": {
           "lift_name": "Lift name",
           "source": "Bluetooth proxy",
           "pulse_stop": "Experimental pulse stop",
-          "opened": "Open raw value",
-          "closed": "Closed raw value",
-          "tolerance": "Endpoint tolerance",
+          "opened": "Fully open raw position (0–65534)",
+          "closed": "Fully closed raw position (0–65534)",
+          "tolerance": "Endpoint tolerance (0–100 raw units)",
           "keep_alive": "Bluetooth connection hold after monitored travel (test mode, 0–30 s)",
-          "interval": "Polling interval (0 or 60–3600 seconds)",
+          "interval": "Additional periodic position polling (0 or 60–3600 s)",
           "mtu_mode": "MTU optimisation",
           "direct_keep_alive": "Bluetooth connection hold for direct button control (0–120 s)"
         },
@@ -48,7 +48,11 @@
           "mtu_mode": "Automatic configures a compatible proxy. Skip is the same but reports missing support (motor commands stay usable). Standard removes the dynamic exception; static exceptions require a firmware change.",
           "direct_keep_alive": "Recommended: longest full travel time plus about 10–15 s for the final position reading and further button presses. Default: 45 s. Each sent direction pulse restarts the timer. A longer hold speeds up further presses but occupies a proxy connection slot longer and may temporarily block the original remote. At 0, disconnect immediately; automatic post-command position readings are omitted. Too short a duration may prevent end-position detection.",
           "keep_alive": "Only for test mode with active position monitoring. After confirmed travel completion or a stationary intermediate position, keep the link ready for this duration. Default: 0 (disconnect immediately).",
-          "pulse_stop": "Test modes only. Experimentally repeats a direction pulse during measured movement. Not an emergency stop."
+          "pulse_stop": "Test modes only. Experimentally repeats a direction pulse during measured movement. Not an emergency stop.",
+          "opened": "Fully open the lift (for example with the original remote), wait until stationary and press the diagnostic button “LINAK Position authentifiziert lesen” (read authenticated position). Enter the reported raw value, not the percentage. Motion value should be 0.",
+          "closed": "Fully close the lift (for example with the original remote), wait until stationary and press the diagnostic button “LINAK Position authentifiziert lesen” (read authenticated position). Enter the raw value reported with motion value 0.",
+          "tolerance": "Allowed deviation from each calibrated endpoint, e.g. 5 means ±5 raw units. Used to classify the endpoint; does not change endpoints programmed in the motor controller.",
+          "interval": "Optional (default: 0). Periodically reads the lift position even without a movement command, e.g. to detect changes made using the original remote. 0 = no additional periodic reads. The one-time read on startup and automatic reads during the direct connection hold are unaffected. A periodic read is skipped while a link is held or an operation is running. Additional connections may briefly block the original remote."
         }
       }
     },
@@ -59,7 +63,7 @@
       "proxy_busy": "Wait until the lift is stationary and the Bluetooth connection has been released.",
       "invalid_lift_name": "Please enter a name.",
       "invalid_mode": "Please choose a valid mode.",
-      "invalid_hold_seconds": "Enter a whole number of seconds within the specified range."
+      "invalid_number": "Enter a whole number within the specified range."
     }
   },
   "selector": {

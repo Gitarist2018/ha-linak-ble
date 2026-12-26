@@ -95,21 +95,44 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.entry.options["mode"], "direct")
 
     async def test_direct_hold_defaults_and_independent_setting(self):
-        with patch.object(vol, "Required", wraps=vol.Required) as required, patch.object(
-            vol, "Range", wraps=vol.Range
-        ) as ranges:
+        with patch.object(vol, "Required", wraps=vol.Required) as required:
             form = await self.flow.async_step_profile()
             required.assert_any_call("direct_keep_alive", default=45)
             self.assertEqual(form["data_schema"]["direct_keep_alive"],
                              {"min": 0, "max": 120, "step": 1, "mode": "box", "unit_of_measurement": "s"})
             self.assertNotIn("keep_alive", [call.args[0] for call in required.call_args_list])
-            self.assertNotIn({"min": 0, "max": 120}, [call.kwargs for call in ranges.call_args_list])
-            self.assertNotIn({"min": 0, "max": 30}, [call.kwargs for call in ranges.call_args_list])
         for seconds in (0, 90, 120):
             result = await self.flow.async_step_profile({**self.entry.options, "direct_keep_alive": seconds})
             self.assertEqual(result["type"], "entry")
             self.assertEqual(result["data"]["direct_keep_alive"], seconds)
             self.assertEqual(result["data"]["keep_alive"], 0)
+
+    async def test_all_numeric_fields_use_boxes(self):
+        for mode in ("read", "direct", "drive", "test"):
+            form = await self.flow.async_step_init({"mode": mode})
+            for key, upper in (("opened", 65534), ("closed", 65534), ("tolerance", 100), ("interval", 3600)):
+                expected = {"min": 0, "max": upper, "step": 1, "mode": "box"}
+                if key == "interval":
+                    expected["unit_of_measurement"] = "s"
+                self.assertEqual(form["data_schema"][key], expected)
+
+    async def test_common_numeric_bounds_and_integer_persistence(self):
+        for key, upper in (("opened", 65534), ("closed", 65534), ("tolerance", 100), ("interval", 3600)):
+            for value in (-1, upper+1, 1.5, float("nan"), True):
+                result = await self.flow.async_step_profile({key: value})
+                self.assertEqual(result["errors"], {key: "invalid_number"})
+        result = await self.flow.async_step_profile({
+            "opened": 50.0, "closed": 3000.0, "tolerance": 12.0, "interval": 120.0
+        })
+        self.assertEqual(result["type"], "entry")
+        for key, value in (("opened", 50), ("closed", 3000), ("tolerance", 12), ("interval", 120)):
+            self.assertIs(type(result["data"][key]), int)
+            self.assertEqual(result["data"][key], value)
+        for seconds in (1, 59):
+            result = await self.flow.async_step_profile({"interval": seconds})
+            self.assertEqual(result["errors"], {"interval": "too_short"})
+        result = await self.flow.async_step_profile({"opened": 2665, "closed": 2670, "tolerance": 5})
+        self.assertEqual(result["errors"], {"base": "overlap"})
 
     async def test_hold_box_shows_saved_values_and_enforces_whole_seconds(self):
         for mode, key, upper in (("direct", "direct_keep_alive", 120), ("drive", "keep_alive", 30)):
@@ -124,7 +147,7 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(type(result["data"][key]), int)
             for value in (-1, upper+1, 1.5, float("nan"), True):
                 result = await self.flow.async_step_profile({key: value})
-                self.assertEqual(result["errors"], {key: "invalid_hold_seconds"})
+                self.assertEqual(result["errors"], {key: "invalid_number"})
 
     async def test_direct_hold_changes_rejected_while_busy_or_held(self):
         for busy, held in [(True, False), (False, True)]:

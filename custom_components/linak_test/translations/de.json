@@ -19,8 +19,8 @@
   "options": {
     "step": {
       "init": {
-        "title": "LINAK Fernbedienung – Betriebsart wählen",
-        "description": "**Empfohlen: Direkte Tastensteuerung.** Sie bildet die beiden Richtungstasten der Originalfernbedienung nach. Nach einer kurzen Positionsabfrage zur Prüfung einer neuen Verbindung sendet jeder Tastendruck genau einen Richtungsimpuls. Ein erneuter Druck derselben Richtung löst bei laufender Fahrt den Stoppimpuls aus, sofern die LINAK-Steuerung dieses Tastverhalten unterstützt. Die Steuerung selbst bestimmt die Bewegung und Endlagen. Die Position wird anschließend gelesen und beeinflusst den Fahrimpuls nicht. Die Bluetooth-Verbindung bleibt nach jedem gesendeten Richtungsimpuls für den eingestellten Nachlauf geöffnet (Standard: 45 s). Die separate Stoppfunktion ist in diesem Modus deaktiviert.\n\n**Diagnose und Testmodi:** Nur Positionsabfrage sendet keine Fahrbefehle. Die beiden Testmodi überwachen die Bewegung aktiv. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit experimentellem Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Intervall 0 deaktiviert die regelmäßige Abfrage.\n\nNur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit betreiben. Bluetooth ist kein Not-Aus.\n\nWähle die Betriebsart. Im nächsten Schritt erscheinen nur die dafür benötigten Einstellungen.",
+        "title": "LINAK BLE Fernbedienung – Betriebsart wählen",
+        "description": "**Empfohlen: Direkte Tastensteuerung.** Sie bildet die beiden Richtungstasten der Originalfernbedienung nach. Nach einer kurzen Positionsabfrage zur Prüfung einer neuen Verbindung sendet jeder Tastendruck genau einen Richtungsimpuls. Ein erneuter Druck derselben Richtung löst bei laufender Fahrt den Stoppimpuls aus, sofern die LINAK-Steuerung dieses Tastverhalten unterstützt. Die Steuerung selbst bestimmt die Bewegung und Endlagen. Die Position wird anschließend gelesen und beeinflusst den Fahrimpuls nicht. Die Bluetooth-Verbindung bleibt nach jedem gesendeten Richtungsimpuls für den eingestellten Nachlauf geöffnet (Standard: 45 s). Die separate Stoppfunktion ist in diesem Modus deaktiviert.\n\n**Diagnose und Testmodi:** Nur Positionsabfrage sendet keine Fahrbefehle. Die beiden Testmodi überwachen die Bewegung aktiv. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit experimentellem Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Intervall 0 deaktiviert nur die zusätzlichen regelmäßigen Positionsabfragen.\n\nNur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit betreiben. Bluetooth ist kein Not-Aus.\n\nWähle die Betriebsart. Im nächsten Schritt erscheinen nur die dafür benötigten Einstellungen.",
         "data": {
           "mode": "Betriebsart"
         },
@@ -29,17 +29,17 @@
         }
       },
       "profile": {
-        "title": "LINAK Fernbedienung – Einstellungen",
-        "description": "Hier erscheinen nur die Einstellungen der zuvor gewählten Betriebsart. Werte anderer Betriebsarten bleiben gespeichert. Intervall 0 deaktiviert die regelmäßige Abfrage.\n\n**Optionale MTU-Optimierung** (Statuscode: {mtu_status}). Der normale ESPHome-Bluetooth-Proxy funktioniert weiterhin. Für automatische Ausnahmen auf ESP32 mit ESPHome 2026.12.2 den folgenden YAML-Zusatz in die vorhandene Konfiguration einfügen (vorhandenen packages-Block erweitern). Alten statischen bluetooth_connection-Override vorher entfernen.\n\n```yaml\n{mtu_yaml}\n```\n\nErst validieren und kompilieren, dann per OTA installieren. Die Integration synchronisiert danach die MAC automatisch; der Diagnosesensor „MTU-Status“ zeigt die Bestätigung. „Standard“ entfernt nur dynamische Ausnahmen. Alte statische Firmware ist nicht automatisch erkennbar. [Firmware-Anleitung](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
+        "title": "LINAK BLE Fernbedienung – Einstellungen",
+        "description": "Hier erscheinen nur die Einstellungen der zuvor gewählten Betriebsart. Werte anderer Betriebsarten bleiben gespeichert. Das zusätzliche Positions-Abfrageintervall ist unabhängig von der automatischen Abfrage nach einem Fahrbefehl. Bei 0 finden keine regelmäßigen Zusatzabfragen statt.\n\n**Optionale MTU-Optimierung** (Statuscode: {mtu_status}). Der normale ESPHome-Bluetooth-Proxy funktioniert weiterhin. Für automatische Ausnahmen auf ESP32 mit ESPHome 2026.12.2 den folgenden YAML-Zusatz in die vorhandene Konfiguration einfügen (vorhandenen packages-Block erweitern). Alten statischen bluetooth_connection-Override vorher entfernen.\n\n```yaml\n{mtu_yaml}\n```\n\nErst validieren und kompilieren, dann per OTA installieren. Die Integration synchronisiert danach die MAC automatisch; der Diagnosesensor „MTU-Status“ zeigt die Bestätigung. „Standard“ entfernt nur dynamische Ausnahmen. Alte statische Firmware ist nicht automatisch erkennbar. [Firmware-Anleitung](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
         "data": {
           "lift_name": "Name des Lifts",
           "source": "Bluetooth-Proxy",
           "pulse_stop": "Experimenteller Impuls-Stopp",
-          "opened": "Rohwert geöffnet",
-          "closed": "Rohwert geschlossen",
-          "tolerance": "Toleranz je Endlage (Rohwerte)",
+          "opened": "Rohwert der geöffneten Endlage (0–65534)",
+          "closed": "Rohwert der geschlossenen Endlage (0–65534)",
+          "tolerance": "Toleranz pro Endlage (0–100 Rohwerteinheiten)",
           "keep_alive": "Bluetooth-Nachlauf bei überwachter Fahrt (Testmodus, 0–30 s)",
-          "interval": "Abfrageintervall (0 oder 60–3600 Sekunden)",
+          "interval": "Zusätzliche regelmäßige Positionsabfrage (0 oder 60–3600 s)",
           "mtu_mode": "MTU-Optimierung",
           "direct_keep_alive": "Bluetooth-Nachlauf bei direkter Tastensteuerung (0–120 s)"
         },
@@ -48,7 +48,11 @@
           "mtu_mode": "Automatisch: kompatiblen Proxy konfigurieren. Erzwingen: wie automatisch, aber fehlende Unterstützung als Diagnose melden (Fahrbefehle bleiben möglich). Standard: dynamische Ausnahme entfernen; statische Ausnahmen müssen in der Firmware entfernt werden.",
           "direct_keep_alive": "Empfohlen: längste vollständige Fahrzeit plus etwa 10–15 s Reserve für die abschließende Positionsabfrage und weitere Tastendrücke. Standard: 45 s. Jeder gesendete Richtungsimpuls startet die Zeit erneut. Längerer Nachlauf beschleunigt weitere Tastendrücke, belegt aber länger einen Proxy-Verbindungsslot und kann die Originalfernbedienung vorübergehend blockieren. Bei 0 wird sofort getrennt; die automatische Positionsabfrage im Nachgang entfällt. Zu kurze Zeiten können die Erkennung der Endlage verhindern.",
           "keep_alive": "Nur für den Testmodus mit aktiver Positionsüberwachung. Nach bestätigtem Fahrtende oder Zwischenhalt bleibt die Verbindung für diese Zeit bereit. Standard: 0 (sofort trennen).",
-          "pulse_stop": "Nur für die Testmodi. Experimentelle Wiederholung des Richtungsimpulses bei gemessener Bewegung. Nicht als Not-Aus verwenden."
+          "pulse_stop": "Nur für die Testmodi. Experimentelle Wiederholung des Richtungsimpulses bei gemessener Bewegung. Nicht als Not-Aus verwenden.",
+          "opened": "Lift vollständig öffnen (z. B. mit der Originalfernbedienung), Stillstand abwarten und unter Diagnose „LINAK Position authentifiziert lesen“ drücken. Den angezeigten Rohwert (nicht den Prozentwert) hier eintragen. Bewegungswert sollte 0 sein.",
+          "closed": "Lift vollständig schließen (z. B. mit der Originalfernbedienung), Stillstand abwarten und unter Diagnose „LINAK Position authentifiziert lesen“ drücken. Den angezeigten Rohwert bei Bewegungswert 0 hier eintragen.",
+          "tolerance": "Zulässige Abweichung vom jeweiligen Endlagen-Rohwert, z. B. 5 bedeutet ±5 Rohwerteinheiten. Dient der Erkennung der Endlage, ändert nicht die bereits in der Motorsteuerung hinterlegten Endlagen.",
+          "interval": "Optional (Standard: 0). Liest die aktuelle Position in regelmäßigen Abständen auch ohne Fahrbefehl, z. B. um Änderungen durch die Originalfernbedienung zu erkennen. 0 = keine regelmäßigen Zusatzabfragen. Einmalige Abfrage beim Laden und die automatische Abfrage während des direkten Nachlaufs bleiben davon unberührt. Bei gehaltenem Bluetooth-Link oder laufender Aktion wird der periodische Abfragetermin übersprungen. Jeder zusätzliche Verbindungsaufbau kann die Fernbedienung kurz blockieren."
         }
       }
     },
@@ -59,7 +63,7 @@
       "proxy_busy": "Bitte warten, bis der Lift stillsteht und die Bluetooth-Verbindung freigegeben ist.",
       "invalid_lift_name": "Bitte einen Namen eingeben.",
       "invalid_mode": "Bitte eine gültige Betriebsart wählen.",
-      "invalid_hold_seconds": "Bitte eine ganze Sekundenzahl innerhalb des angegebenen Bereichs eingeben."
+      "invalid_number": "Bitte eine ganze Zahl innerhalb des angegebenen Bereichs eingeben."
     }
   },
   "selector": {

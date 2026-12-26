@@ -1,6 +1,13 @@
-# LINAK Fernbedienung · 1.4.17
+# LINAK BLE Fernbedienung · 1.4.18
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.18
+
+- Der Anzeigename lautet **LINAK BLE Fernbedienung**.
+- Alle Zahlenoptionen sind direkt beschreibbare Eingabefelder mit sichtbarem Wert; bestehende Einstellungen, Wertebereiche und Entitäts-IDs bleiben erhalten.
+- **Rohwerte kalibrieren:** Den Lift jeweils per Originalfernbedienung vollständig öffnen bzw. schließen, Stillstand abwarten und die Diagnosetaste „LINAK Position authentifiziert lesen“ drücken. Den gemessenen Rohwert bei Bewegungswert 0 im passenden Endlagenfeld hinterlegen, nicht den Prozentwert. Die Toleranz dient nur der Erkennung von Endlagen, nicht der Programmierung des Motors.
+- **Zusätzliche regelmäßige Positionsabfrage:** 0 (Standard) deaktiviert nur periodische Zusatzabfragen, nicht die einmalige Abfrage beim Laden und nicht die Positionsabfragen im direkten Bluetooth-Nachlauf. Bei 60–3600 s wird auch ohne Fahrbefehl periodisch gelesen (z. B. zur Erkennung einer Bedienung per Originalfernbedienung); bei belegter oder gehaltener Sitzung wird der Abfragetermin übersprungen.
 
 ## Änderungen in 1.4.17
 
@@ -207,9 +214,9 @@ Die Option „Experimenteller Impuls-Stopp“ ist standardmäßig aus. Endlagen,
 
 ## Installation und Update
 
-In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK Fernbedienung“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
+In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK BLE Fernbedienung“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
 
-Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Fernbedienung“ suchen. Lift benennen und Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
+Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK BLE Fernbedienung“ suchen. Lift benennen und Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
 
 ## Inbetriebnahme ohne Stromreset bei bereits gekoppeltem Lift
 
