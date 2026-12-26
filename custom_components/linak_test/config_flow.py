@@ -7,7 +7,8 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.components import bluetooth
 from homeassistant.helpers import selector
-from . import DOMAIN, selected_route
+from homeassistant.util import slugify
+from . import DEFAULT_LIFT_NAME, DOMAIN, lift_name, selected_route
 
 class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
@@ -33,20 +34,29 @@ class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 choices[key] = label
         if not choices:
             return self.async_abort(reason="not_seen")
-        if user_input is not None and user_input.get("route") in choices:
-            address, source = user_input["route"].split("|", 1)
-            await self.async_set_unique_id(address)
-            self._abort_if_unique_id_configured()
-            return self.async_create_entry(
-                title=f"LINAK {address}", data={"address": address, "source": source}
-            )
+        errors = {}
+        name = (user_input or {}).get("lift_name", DEFAULT_LIFT_NAME).strip()
+        if user_input is not None:
+            if not name:
+                errors["lift_name"] = "invalid_lift_name"
+            elif user_input.get("route") in choices:
+                address, source = user_input["route"].split("|", 1)
+                await self.async_set_unique_id(address)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=f"LINAK {address}",
+                    data={"address": address, "source": source, "lift_name": name,
+                          "object_id": slugify(name) or "tv_lift"}
+                )
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema({
+                vol.Required("lift_name", default=name): str,
                 vol.Required("route"): selector.SelectSelector({
                     "options": [{"value": key, "label": val} for key, val in choices.items()]
                 })
             }),
+            errors=errors,
         )
 
 
@@ -55,6 +65,7 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
         errors = {}
         route = selected_route(self.config_entry)
         current = route["source"]
+        current_name = lift_name(self.config_entry)
         choices = {}
         for dev in bluetooth.async_scanner_devices_by_address(
             self.hass, route["address"], connectable=True
@@ -65,11 +76,14 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
         choices.setdefault(current, current)
         if user_input is not None:
             requested = user_input.get("source", current)
+            requested_name = user_input.get("lift_name", current_name).strip()
             runtime = getattr(self.config_entry, "runtime_data", None)
             lift = getattr(runtime, "lift", None)
-            if requested not in choices:
+            if not requested_name:
+                errors["lift_name"] = "invalid_lift_name"
+            elif requested not in choices:
                 errors["source"] = "proxy_not_seen"
-            elif requested != current and (
+            elif (requested != current or requested_name != current_name) and (
                 getattr(runtime, "busy", False) or getattr(lift, "session_held", False)
             ):
                 errors["base"] = "proxy_busy"
@@ -79,11 +93,13 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
                 errors["base"] = "overlap"
             else:
                 return self.async_create_entry(title="", data={
-                    **self.config_entry.options, **user_input, "source": requested
+                    **self.config_entry.options, **user_input, "source": requested,
+                    "lift_name": requested_name
                 })
         opts = user_input or self.config_entry.options
         selected = opts.get("source", current)
         schema = {
+            vol.Required("lift_name", default=opts.get("lift_name", current_name)): str,
             vol.Required("source", default=selected if selected in choices else current):
                 selector.SelectSelector({
                     "options": [{"value": key, "label": val} for key, val in choices.items()]

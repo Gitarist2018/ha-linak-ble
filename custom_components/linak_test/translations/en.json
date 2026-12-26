@@ -3,6 +3,7 @@
     "step": {
       "user": {
         "data": {
+          "lift_name": "Lift name",
           "route": "Receiver and Bluetooth adapter"
         }
       }
@@ -10,6 +11,9 @@
     "abort": {
       "not_seen": "No BLE2LIN detected via a connectable adapter. Check active scanning and retry.",
       "already_configured": "Receiver already configured."
+    },
+    "error": {
+      "invalid_lift_name": "Please enter a name."
     }
   },
   "options": {
@@ -18,6 +22,7 @@
         "title": "TV-Lift",
         "description": "Supervise with clear travel and independent stop control. The direction test starts the stop check after 0.4 s. Pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Bluetooth is not an emergency stop. Interval 0 disables polling. Direct button control reads position once on a new connection to verify the link, then sends one direction pulse per press and holds the link for 45 s. The position value does not determine the pulse. Position is read afterwards. Separate stop is disabled in this mode.",
         "data": {
+          "lift_name": "Lift name",
           "source": "Bluetooth proxy",
           "mode": "Mode",
           "pulse_stop": "Experimental pulse stop",
@@ -26,6 +31,9 @@
           "tolerance": "Endpoint tolerance",
           "keep_alive": "Keep Bluetooth connected after travel (0–30 seconds, 0 = disconnect immediately)",
           "interval": "Polling interval (0 or 60–3600 seconds)"
+        },
+        "data_description": {
+          "lift_name": "Display name of the lift and position sensor. Existing entity IDs remain unchanged."
         }
       }
     },
@@ -33,7 +41,8 @@
       "overlap": "Endpoint ranges must not overlap.",
       "too_short": "Use zero or at least 60 seconds.",
       "proxy_not_seen": "The selected proxy is not currently receiving the LINAK. Please select again.",
-      "proxy_busy": "Wait until the lift is stationary and the Bluetooth connection has been released."
+      "proxy_busy": "Wait until the lift is stationary and the Bluetooth connection has been released.",
+      "invalid_lift_name": "Please enter a name."
     }
   },
   "selector": {
@@ -49,7 +58,7 @@
   "entity": {
     "sensor": {
       "position": {
-        "name": "TV lift position",
+        "name": "{lift_name} position",
         "state": {
           "open": "Open",
           "closed": "Closed",

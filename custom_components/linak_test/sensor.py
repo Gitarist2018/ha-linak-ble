@@ -1,5 +1,6 @@
 """Persistent last measured stationary position for simple automations."""
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from . import lift_name, lift_object_id
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -15,7 +16,8 @@ class LiftPosition(SensorEntity):
 
     def __init__(self, entry):
         self.entry = entry
-        self.entity_id = "sensor.maennertraum_position"
+        self._attr_translation_placeholders = {"lift_name": lift_name(entry)}
+        self.entity_id = f"sensor.{lift_object_id(entry)}_position"
         self._attr_unique_id = entry.entry_id + "_position"
 
     async def async_added_to_hass(self):

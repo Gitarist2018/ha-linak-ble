@@ -3,6 +3,7 @@
     "step": {
       "user": {
         "data": {
+          "lift_name": "Name des Lifts",
           "route": "Empfänger und Bluetooth-Adapter"
         }
       }
@@ -10,6 +11,9 @@
     "abort": {
       "not_seen": "Kein BLE2LIN über einen verbindungsfähigen Adapter sichtbar. Aktives Scanning prüfen und Einrichtung erneut starten.",
       "already_configured": "Dieser Empfänger ist schon eingerichtet."
+    },
+    "error": {
+      "invalid_lift_name": "Bitte einen Namen eingeben."
     }
   },
   "options": {
@@ -18,6 +22,7 @@
         "title": "TV-Lift",
         "description": "Nur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Bluetooth ist kein Not-Aus. Intervall 0 deaktiviert die Abfrage. Direkte Tastensteuerung liest bei neuer Verbindung einmal die Position zur Verbindungsprüfung, sendet anschließend je Tastendruck einen Richtungsimpuls und hält die Verbindung 45 s. Der Positionswert beeinflusst den Impuls nicht. Weitere Positionswerte werden anschließend gelesen. Die separate Stoppfunktion ist in diesem Modus deaktiviert.",
         "data": {
+          "lift_name": "Name des Lifts",
           "source": "Bluetooth-Proxy",
           "mode": "Betriebsart",
           "pulse_stop": "Experimenteller Impuls-Stopp",
@@ -26,6 +31,9 @@
           "tolerance": "Toleranz je Endlage (Rohwerte)",
           "keep_alive": "Bluetooth-Nachlauf nach Fahrt (0–30 Sekunden, 0 = sofort trennen)",
           "interval": "Abfrageintervall (0 oder 60–3600 Sekunden)"
+        },
+        "data_description": {
+          "lift_name": "Anzeigename des Lifts und Positionssensors. Bestehende Entitäts-IDs bleiben unverändert."
         }
       }
     },
@@ -33,7 +41,8 @@
       "overlap": "Die Endlagen dürfen sich nicht überschneiden.",
       "too_short": "0 oder mindestens 60 Sekunden wählen.",
       "proxy_not_seen": "Der gewählte Proxy empfängt den LINAK momentan nicht. Bitte erneut auswählen.",
-      "proxy_busy": "Bitte warten, bis der Lift stillsteht und die Bluetooth-Verbindung freigegeben ist."
+      "proxy_busy": "Bitte warten, bis der Lift stillsteht und die Bluetooth-Verbindung freigegeben ist.",
+      "invalid_lift_name": "Bitte einen Namen eingeben."
     }
   },
   "selector": {
@@ -49,7 +58,7 @@
   "entity": {
     "sensor": {
       "position": {
-        "name": "Männertraum Position",
+        "name": "{lift_name} Position",
         "state": {
           "open": "Geöffnet",
           "closed": "Geschlossen",

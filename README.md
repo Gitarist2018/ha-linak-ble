@@ -1,6 +1,10 @@
-# LINAK BLE TV-Lift · 1.4.9
+# LINAK BLE TV-Lift · 1.4.10
 
 Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.10
+
+Der Name des Lifts ist bei der Einrichtung und später über die Optionen (Zahnrad) frei wählbar. Bei neuen Installationen ist „TV-Lift“ vorbelegt; bestehende Installationen behalten „Männertraum“. Cover und Positionssensor verwenden den gewählten Anzeigenamen. Neue Entitäts-IDs werden aus dem anfänglichen Namen gebildet (z. B. `cover.tv_lift` und `sensor.tv_lift_position`); spätere Namensänderungen lassen die Entitäts-IDs und damit bestehende Automationen unverändert. Bei einem Namenskonflikt gilt die tatsächlich in Home Assistant zugewiesene ID. Individuell in Home Assistant vergebene Entitätsnamen haben Vorrang. Alle Diagnosefunktionen, Fahrbefehle, Proxy-Einstellungen und der persistente Positionssensor bleiben erhalten. Keine Änderung der Bluetooth-Firmware.
 
 ## Änderungen in 1.4.9
 
@@ -143,12 +147,12 @@ Die Option „Experimenteller Impuls-Stopp“ ist standardmäßig aus. Endlagen,
 
 In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK BLE Verbindungstest“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
 
-Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen. Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
+Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen. Lift benennen und Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
 
 ## Inbetriebnahme ohne Stromreset bei bereits gekoppeltem Lift
 
 1. Andere Bluetooth-Steuerungen wie IKEA IDÅSEN deaktiviert lassen. Den bisherigen Adapter und Eintrag behalten. Die bisherige Relaisautomation vorerst nicht auf das neue Cover umstellen.
-2. Unter Einstellungen → Geräte & Dienste → Entitäten nach „Männertraum“ suchen. Vorgesehene ID ist `cover.maennertraum`. Bei einem Namenskonflikt die tatsächliche ID prüfen. „LINAK Position authentifiziert lesen“ aktualisiert das Cover. Alternativ die Aktion `homeassistant.update_entity` auf das Cover anwenden.
+2. Unter Einstellungen → Geräte & Dienste → Entitäten nach dem gewählten Lift-Namen suchen. Vorgesehene ID ist bei bestehenden Installationen `cover.maennertraum`, bei einer neuen Installation mit Standardnamen `cover.tv_lift`. Bei einem Namenskonflikt die tatsächliche ID prüfen. „LINAK Position authentifiziert lesen“ aktualisiert das Cover. Alternativ die Aktion `homeassistant.update_entity` auf das Cover anwenden.
 3. Im Integrationseintrag über das Zahnrad die Optionen öffnen. Die Beispielwerte 40 für geöffnet und 2670 für geschlossen stammen von einem konkreten Lift. Nur nutzen, wenn sie zu den gemessenen Endlagen passen. Toleranz standardmäßig ±5 in Rohwerten. Die Werte werden nie als Zielposition in die Steuerung geschrieben.
 4. Zum ersten Test nur „Richtungstest mit Stoppanforderung“ wählen. Fahrweg freihalten, Lift im Blick behalten und eine unabhängige Möglichkeit zum Anhalten bereithalten. Bluetooth kann ausfallen und die Fernbedienung kann während der Verbindung blockiert sein. Ohne sichere lokale Stoppmöglichkeit bei „Nur lesen“ bleiben. Aus einer bekannten Endlage die Gegenrichtung einmal betätigen. Der Test beginnt etwa 0,4 s nach der Bestätigung des Fahrbefehls mit dem Stoppversuch. Das ist keine garantierte Bewegungsdauer. Bei fehlender Reaktion, falscher Richtung oder unzuverlässigem Stopp keine weitere Fahrt über Bluetooth starten.
 5. Erst nach geprüfter Richtung und Stoppfunktion „Fahrt mit Positionsüberwachung“ wählen. Öffnen und Schließen senden jeweils einmal einen Richtungsbefehl. Die Steuerung übernimmt die Fahrt und hält an ihren hinterlegten Endlagen. Die Integration beobachtet den Positionswert. Sie sendet keinen zweiten Impuls zum Weiterfahren und keinen zusätzlichen Stopp bei regulär gemeldetem Stillstand im Zielbereich.
@@ -193,4 +197,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 
 ## Entwicklung
 
-`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.9 aus.
+`python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.10 aus.

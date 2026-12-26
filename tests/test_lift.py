@@ -92,6 +92,32 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
     def writes(self):
         return [c.args[1].hex() for c in self.client.write_gatt_char.await_args_list]
 
+    async def test_display_name_and_entity_identity(self):
+        old_position = sensor.LiftPosition(self.entry)
+        self.assertEqual(self.lift._attr_name, "Männertraum")
+        self.assertEqual(self.lift.entity_id, "cover.maennertraum")
+        self.assertEqual(old_position.entity_id, "sensor.maennertraum_position")
+        self.assertEqual(old_position._attr_translation_placeholders, {"lift_name": "Männertraum"})
+        self.entry.options["lift_name"] = "Fernseher"
+        renamed = cover.Lift(self.entry)
+        position = sensor.LiftPosition(self.entry)
+        self.assertEqual(renamed._attr_name, "Fernseher")
+        self.assertEqual(renamed.entity_id, self.lift.entity_id)
+        self.assertEqual(renamed._attr_unique_id, self.lift._attr_unique_id)
+        self.assertEqual(position.entity_id, old_position.entity_id)
+        self.assertEqual(position._attr_unique_id, old_position._attr_unique_id)
+        self.assertEqual(position._attr_translation_placeholders, {"lift_name": "Fernseher"})
+
+    async def test_new_entity_identity(self):
+        self.entry.data.update(lift_name="TV-Lift", object_id="tv_lift")
+        self.entry.options["lift_name"] = "Fernseher"
+        entity = cover.Lift(self.entry)
+        position = sensor.LiftPosition(self.entry)
+        self.assertEqual(entity._attr_name, "Fernseher")
+        self.assertEqual(entity.entity_id, "cover.tv_lift")
+        self.assertEqual(position.entity_id, "sensor.tv_lift_position")
+        self.assertEqual(position._attr_translation_placeholders, {"lift_name": "Fernseher"})
+
     async def test_proxy_option_routes_connection_and_keeps_identity(self):
         self.entry.options["source"] = "apollo"
         entity = cover.Lift(self.entry)

@@ -9,7 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from . import selected_route
+from . import lift_name, lift_object_id, selected_route
 from .motor import (DECREASE, INCREASE, LiftError, STOP, confirm_stillness,
                     connection, endpoint, move, sample, send)
 
@@ -31,7 +31,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class Lift(CoverEntity):
-    _attr_name = "Männertraum"
     _attr_should_poll = False
     _attr_is_closed = None
     _attr_current_cover_position = None
@@ -41,7 +40,8 @@ class Lift(CoverEntity):
 
     def __init__(self, entry):
         self.entry = entry
-        self.entity_id = "cover.maennertraum"
+        self._attr_name = lift_name(entry)
+        self.entity_id = f"cover.{lift_object_id(entry)}"
         self._attr_unique_id = entry.entry_id + "_lift"
         self.options = entry.options
         self.route = selected_route(entry)

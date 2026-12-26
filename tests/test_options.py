@@ -1,8 +1,9 @@
 """Simulated options flow tests: no HA installation or BLE hardware needed."""
 import sys
+import re
 import unittest
 from types import SimpleNamespace as NS
-from unittest.mock import patch, Mock
+from unittest.mock import patch, Mock, AsyncMock
 
 
 class FakeConfigFlow:
@@ -18,19 +19,20 @@ class FakeOptionsFlow:
         return {"type": "entry", **kwargs}
 
 
-bluetooth = NS(async_scanner_devices_by_address=Mock())
+bluetooth = NS(async_scanner_devices_by_address=Mock(), async_discovered_service_info=Mock())
 modules = {
     "probatio": NS(Schema=lambda value: value, Required=lambda key, **kw: key,
                    Coerce=lambda *args: None, Range=lambda **kw: None, All=lambda *args: None),
     "homeassistant": NS(config_entries=NS(ConfigFlow=FakeConfigFlow,
                                           OptionsFlowWithReload=FakeOptionsFlow)),
+    "homeassistant.util": NS(slugify=lambda name: re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")),
     "homeassistant.core": NS(callback=lambda f: f),
     "homeassistant.components": NS(bluetooth=bluetooth),
     "homeassistant.helpers": NS(selector=NS(SelectSelector=lambda data: data)),
 }
 with patch.dict(sys.modules, modules):
-    from custom_components.linak_test.config_flow import LiftOptions
-from custom_components.linak_test import selected_route
+    from custom_components.linak_test.config_flow import LiftOptions, LinakFlow, vol
+from custom_components.linak_test import selected_route, lift_name, lift_object_id
 
 
 class OptionsTests(unittest.IsolatedAsyncioTestCase):
@@ -83,3 +85,67 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
         result = await self.flow.async_step_init({**self.entry.options, "source": "atom"})
         self.assertEqual(result["type"], "entry")
         self.assertEqual(result["data"]["source"], "atom")
+
+    async def test_existing_name_default_and_rename(self):
+        with patch.object(vol, "Required", wraps=vol.Required) as required:
+            await self.flow.async_step_init()
+            required.assert_any_call("lift_name", default="Männertraum")
+        result = await self.flow.async_step_init({**self.entry.options, "lift_name": "  Fernseher  "})
+        self.assertEqual(result["type"], "entry")
+        self.entry.options = result["data"]
+        self.assertEqual(lift_name(self.entry), "Fernseher")
+        self.assertEqual(lift_object_id(self.entry), "maennertraum")
+        self.assertEqual(self.entry.options["mode"], "direct")
+        self.assertTrue(self.entry.options["future_option"])
+        self.assertEqual(selected_route(self.entry)["source"], "atom")
+
+    async def test_new_entry_rename_does_not_change_id(self):
+        self.entry.data.update(lift_name="TV-Lift", object_id="tv_lift")
+        result = await self.flow.async_step_init({**self.entry.options, "lift_name": "TV Schlafzimmer"})
+        self.entry.options = result["data"]
+        self.assertEqual(lift_name(self.entry), "TV Schlafzimmer")
+        self.assertEqual(lift_object_id(self.entry), "tv_lift")
+
+    async def test_empty_name_rejected(self):
+        result = await self.flow.async_step_init({**self.entry.options, "lift_name": "  "})
+        self.assertEqual(result["errors"], {"lift_name": "invalid_lift_name"})
+
+    async def test_busy_or_held_rejects_rename(self):
+        for busy, held in [(True, False), (False, True)]:
+            self.entry.runtime_data.busy = busy
+            self.entry.runtime_data.lift.session_held = held
+            result = await self.flow.async_step_init({**self.entry.options, "lift_name": "TV"})
+            self.assertEqual(result["errors"], {"base": "proxy_busy"})
+
+
+class SetupTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.flow = LinakFlow()
+        self.flow.hass = object()
+        self.flow.async_show_form = lambda **kwargs: {"type": "form", **kwargs}
+        self.flow.async_create_entry = lambda **kwargs: {"type": "entry", **kwargs}
+        self.flow.async_set_unique_id = AsyncMock()
+        self.flow._abort_if_unique_id_configured = Mock()
+        bluetooth.async_discovered_service_info.return_value = [NS(name="BLE2LIN", address="lift")]
+        bluetooth.async_scanner_devices_by_address.return_value = [
+            NS(scanner=NS(source="apollo", name="Apollo"), advertisement=NS(rssi=-90)),
+        ]
+
+    async def test_prefilled_name(self):
+        with patch.object(vol, "Required", wraps=vol.Required) as required:
+            await self.flow.async_step_user()
+            required.assert_any_call("lift_name", default="TV-Lift")
+        result = await self.flow.async_step_user({"route": "lift|apollo"})
+        self.assertEqual(result["data"], {"address": "lift", "source": "apollo",
+                                         "lift_name": "TV-Lift", "object_id": "tv_lift"})
+
+    async def test_custom_name(self):
+        result = await self.flow.async_step_user({"route": "lift|apollo", "lift_name": "  TV Zimmer  "})
+        self.assertEqual(result["data"]["lift_name"], "TV Zimmer")
+        self.assertEqual(result["data"]["object_id"], "tv_zimmer")
+        self.flow.async_set_unique_id.assert_awaited_once_with("lift")
+
+    async def test_blank_name(self):
+        result = await self.flow.async_step_user({"route": "lift|apollo", "lift_name": "  "})
+        self.assertEqual(result["errors"], {"lift_name": "invalid_lift_name"})
+        self.flow.async_set_unique_id.assert_not_awaited()
