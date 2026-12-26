@@ -110,6 +110,17 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
         opts = dict(self.config_entry.options)
         if user_input is not None:
             submitted = {key: value for key, value in user_input.items() if key in visible}
+            # NumberSelector may return a float, even for an integral step.
+            for key, _, low, high in numeric:
+                if key not in ("direct_keep_alive", "keep_alive") or key not in submitted:
+                    continue
+                value = submitted[key]
+                if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                        and low <= value <= high and int(value) == value):
+                    submitted[key] = int(value)
+                else:
+                    errors[key] = "invalid_hold_seconds"
+                    submitted.pop(key)
             opts.update(submitted)
             requested = opts.get("source", current)
             requested_name = opts.get("lift_name", current_name).strip()
@@ -126,7 +137,7 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
                 errors["interval"] = "too_short"
             elif abs(opts.get("opened", 40) - opts.get("closed", 2670)) <= 2 * opts.get("tolerance", 5):
                 errors["base"] = "overlap"
-            else:
+            elif not errors:
                 return self.async_create_entry(title="", data={
                     **opts, "source": requested, "lift_name": requested_name, "mode": mode
                 })
@@ -143,9 +154,14 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
         if "pulse_stop" in visible:
             schema[vol.Required("pulse_stop", default=opts.get("pulse_stop", False))] = bool
         for key, default, low, high in numeric:
-            schema[vol.Required(key, default=opts.get(key, default))] = vol.All(
-                vol.Coerce(int), vol.Range(min=low, max=high)
-            )
+            field = vol.Required(key, default=opts.get(key, default))
+            if key in ("direct_keep_alive", "keep_alive"):
+                schema[field] = selector.NumberSelector({
+                    "min": low, "max": high, "step": 1,
+                    "mode": "box", "unit_of_measurement": "s",
+                })
+            else:
+                schema[field] = vol.All(vol.Coerce(int), vol.Range(min=low, max=high))
         runtime = getattr(self.config_entry, "runtime_data", None)
         status = getattr(runtime, "mtu_status", {})
         return self.async_show_form(

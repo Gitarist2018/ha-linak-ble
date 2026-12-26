@@ -28,7 +28,7 @@ modules = {
     "homeassistant.util": NS(slugify=lambda name: re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")),
     "homeassistant.core": NS(callback=lambda f: f),
     "homeassistant.components": NS(bluetooth=bluetooth),
-    "homeassistant.helpers": NS(selector=NS(SelectSelector=lambda data: data)),
+    "homeassistant.helpers": NS(selector=NS(SelectSelector=lambda data: data, NumberSelector=lambda data: data)),
 }
 with patch.dict(sys.modules, modules):
     from custom_components.linak_test.config_flow import LiftOptions, LinakFlow, vol
@@ -98,16 +98,33 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(vol, "Required", wraps=vol.Required) as required, patch.object(
             vol, "Range", wraps=vol.Range
         ) as ranges:
-            await self.flow.async_step_profile()
+            form = await self.flow.async_step_profile()
             required.assert_any_call("direct_keep_alive", default=45)
+            self.assertEqual(form["data_schema"]["direct_keep_alive"],
+                             {"min": 0, "max": 120, "step": 1, "mode": "box", "unit_of_measurement": "s"})
             self.assertNotIn("keep_alive", [call.args[0] for call in required.call_args_list])
-            ranges.assert_any_call(min=0, max=120)
+            self.assertNotIn({"min": 0, "max": 120}, [call.kwargs for call in ranges.call_args_list])
             self.assertNotIn({"min": 0, "max": 30}, [call.kwargs for call in ranges.call_args_list])
         for seconds in (0, 90, 120):
             result = await self.flow.async_step_profile({**self.entry.options, "direct_keep_alive": seconds})
             self.assertEqual(result["type"], "entry")
             self.assertEqual(result["data"]["direct_keep_alive"], seconds)
             self.assertEqual(result["data"]["keep_alive"], 0)
+
+    async def test_hold_box_shows_saved_values_and_enforces_whole_seconds(self):
+        for mode, key, upper in (("direct", "direct_keep_alive", 120), ("drive", "keep_alive", 30)):
+            self.entry.options[key] = 15
+            with patch.object(vol, "Required", wraps=vol.Required) as required:
+                form = await self.flow.async_step_init({"mode": mode})
+                required.assert_any_call(key, default=15)
+                self.assertEqual(form["data_schema"][key],
+                                 {"min": 0, "max": upper, "step": 1, "mode": "box", "unit_of_measurement": "s"})
+            result = await self.flow.async_step_profile({key: 20.0})
+            self.assertEqual(result["data"][key], 20)
+            self.assertIs(type(result["data"][key]), int)
+            for value in (-1, upper+1, 1.5, float("nan"), True):
+                result = await self.flow.async_step_profile({key: value})
+                self.assertEqual(result["errors"], {key: "invalid_hold_seconds"})
 
     async def test_direct_hold_changes_rejected_while_busy_or_held(self):
         for busy, held in [(True, False), (False, True)]:

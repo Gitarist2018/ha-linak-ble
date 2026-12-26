@@ -1,7 +1,7 @@
 {
   "domain":"linak_test",
   "name":"LINAK Fernbedienung",
-  "version":"1.4.16",
+  "version":"1.4.17",
   "config_flow":true,
   "dependencies":["bluetooth","persistent_notification"],
   "documentation":"https://github.com/Gitarist2018/ha-linak-ble",

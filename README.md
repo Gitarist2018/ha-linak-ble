@@ -1,6 +1,10 @@
-# LINAK Fernbedienung · 1.4.16
+# LINAK Fernbedienung · 1.4.17
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.17
+
+Die beiden profilabhängigen Nachlaufzeiten werden als beschriftete Zahlenfelder mit Einheit Sekunden dargestellt. Der aktuelle Wert ist direkt sichtbar und kann in ganzen Sekunden eingegeben werden. Standardwerte, Wertebereiche, Positionssensor und Steuerungsverhalten bleiben unverändert.
 
 ## Änderungen in 1.4.16
 
@@ -8,21 +12,6 @@ Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuer
 - Optionen in zwei Schritten: zuerst Betriebsart wählen, anschließend die passenden Einstellungen bearbeiten.
 - Direkte Tastensteuerung: nur direkter Nachlauf. Richtungs- und Stoppprüfung: nur experimenteller Impuls-Stopp. Fahrt mit aktiver Positionsüberwachung: experimenteller Impuls-Stopp und Nachlauf für überwachte Fahrt. Nur Positionsabfrage: keine Fahr- oder Nachlaufoptionen. Allgemeine Einstellungen bleiben in allen Betriebsarten verfügbar.
 - Inaktive Optionen bleiben gespeichert und werden beim Wechsel der Betriebsart wieder angeboten. Speichern während eines laufenden Befehls oder gehaltenen Bluetooth-Sitzung wird abgelehnt, damit der Reload diese nicht abbricht. Keine Änderung der Fahrbefehle oder Firmware.
-
-### Positionsverlauf ohne Antippen
-
-Die Beschriftung der Zeitbalken in der eingebauten Home-Assistant-Verlaufsansicht wird vom Frontend bestimmt, nicht von der Integration. Für eine direkt lesbare Liste der Zustandswechsel kann ergänzend eine Aktivitätskarte im Dashboard verwendet werden (Entitäts-ID bei Bedarf anpassen):
-
-```yaml
-type: logbook
-target:
-  entity_id:
-    - sensor.maennertraum_position
-hours_to_show: 24
-title: Lift – Positionsverlauf
-```
-
-Der bestehende Positionssensor bleibt unverändert und speichert weiterhin die letzte gemessene Ruheposition (geöffnet, geschlossen oder teilweise geöffnet). Eine Position kann veraltet sein, wenn keine frische Messung erfolgt.
 
 ## Änderungen in 1.4.15
 

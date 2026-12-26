@@ -58,7 +58,8 @@
       "proxy_not_seen": "The selected proxy is not currently receiving the LINAK. Please select again.",
       "proxy_busy": "Wait until the lift is stationary and the Bluetooth connection has been released.",
       "invalid_lift_name": "Please enter a name.",
-      "invalid_mode": "Please choose a valid mode."
+      "invalid_mode": "Please choose a valid mode.",
+      "invalid_hold_seconds": "Enter a whole number of seconds within the specified range."
     }
   },
   "selector": {
