@@ -1,6 +1,10 @@
-# LINAK BLE TV-Lift · 1.4.12
+# LINAK BLE TV-Lift · 1.4.13
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.13
+
+Das integrierte Modline-Design-Logo wird in Home Assistant ab 2026.3 als lokales Markenbild angezeigt. Quelle: [Modline-Design](https://modline.de/wp-content/uploads/2019/04/modline-logo-tranparent.png). Das Originalmotiv wurde für die Darstellung auf hellen und dunklen Oberflächen in ein quadratisches Icon mit dunklem Hintergrund eingepasst. Alle Rechte am Logo verbleiben beim Rechteinhaber. Diese unabhängige Community-Integration ist kein offizielles Produkt von Modline-Design oder LINAK. Keine Änderungen an der Steuerung oder Firmware.
 
 ## Änderungen in 1.4.12
 
