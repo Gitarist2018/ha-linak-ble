@@ -20,7 +20,7 @@
     "step": {
       "init": {
         "title": "TV-Lift",
-        "description": "Nur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Bluetooth ist kein Not-Aus. Intervall 0 deaktiviert die Abfrage. Direkte Tastensteuerung liest bei neuer Verbindung einmal die Position zur Verbindungsprüfung, sendet anschließend je Tastendruck einen Richtungsimpuls und hält die Verbindung 45 s. Der Positionswert beeinflusst den Impuls nicht. Weitere Positionswerte werden anschließend gelesen. Die separate Stoppfunktion ist in diesem Modus deaktiviert.\n\n**Optionale MTU-Optimierung** (Statuscode: {mtu_status}). Der normale ESPHome-Bluetooth-Proxy funktioniert weiterhin. Für automatische Ausnahmen auf ESP32 mit ESPHome 2026.12.2 den folgenden YAML-Zusatz in die vorhandene Konfiguration einfügen (vorhandenen packages-Block erweitern). Alten statischen bluetooth_connection-Override vorher entfernen.\n\n```yaml\n{mtu_yaml}\n```\n\nErst validieren und kompilieren, dann per OTA installieren. Die Integration synchronisiert danach die MAC automatisch; der Diagnosesensor „MTU-Status“ zeigt die Bestätigung. „Standard“ entfernt nur dynamische Ausnahmen. Alte statische Firmware ist nicht automatisch erkennbar. [Firmware-Anleitung](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
+        "description": "**Empfohlen: Direkte Tastensteuerung.** Sie bildet die beiden Richtungstasten der Originalfernbedienung nach. Nach einer kurzen Positionsabfrage zur Prüfung einer neuen Verbindung sendet jeder Tastendruck genau einen Richtungsimpuls. Ein erneuter Druck derselben Richtung löst bei laufender Fahrt den Stoppimpuls aus, sofern die LINAK-Steuerung dieses Tastverhalten unterstützt. Die Steuerung selbst bestimmt die Bewegung und Endlagen. Die Position wird anschließend gelesen und beeinflusst den Fahrimpuls nicht. Die Bluetooth-Verbindung wird für weitere Eingaben 45 s gehalten. Die separate Stoppfunktion ist in diesem Modus deaktiviert.\n\n**Diagnose und Testmodi:** Nur Positionsabfrage sendet keine Fahrbefehle. Die beiden Testmodi überwachen die Bewegung aktiv. Im Richtungstest beginnt die Stoppprüfung nach 0,4 s. Mit experimentellem Impuls-Stopp kann derselbe Fahrbefehl bei gemessener Bewegung einmal erneut gesendet werden. Der Lift kann weiterfahren oder erneut anlaufen. Intervall 0 deaktiviert die regelmäßige Abfrage.\n\nNur unter Aufsicht mit freiem Fahrweg und unabhängiger Stoppmöglichkeit betreiben. Bluetooth ist kein Not-Aus.\n\n**Optionale MTU-Optimierung** (Statuscode: {mtu_status}). Der normale ESPHome-Bluetooth-Proxy funktioniert weiterhin. Für automatische Ausnahmen auf ESP32 mit ESPHome 2026.12.2 den folgenden YAML-Zusatz in die vorhandene Konfiguration einfügen (vorhandenen packages-Block erweitern). Alten statischen bluetooth_connection-Override vorher entfernen.\n\n```yaml\n{mtu_yaml}\n```\n\nErst validieren und kompilieren, dann per OTA installieren. Die Integration synchronisiert danach die MAC automatisch; der Diagnosesensor „MTU-Status“ zeigt die Bestätigung. „Standard“ entfernt nur dynamische Ausnahmen. Alte statische Firmware ist nicht automatisch erkennbar. [Firmware-Anleitung](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
         "data": {
           "lift_name": "Name des Lifts",
           "source": "Bluetooth-Proxy",
@@ -35,7 +35,8 @@
         },
         "data_description": {
           "lift_name": "Anzeigename des Lifts und Positionssensors. Bestehende Entitäts-IDs bleiben unverändert.",
-          "mtu_mode": "Automatisch: kompatiblen Proxy konfigurieren. Erzwingen: wie automatisch, aber fehlende Unterstützung als Diagnose melden (Fahrbefehle bleiben möglich). Standard: dynamische Ausnahme entfernen; statische Ausnahmen müssen in der Firmware entfernt werden."
+          "mtu_mode": "Automatisch: kompatiblen Proxy konfigurieren. Erzwingen: wie automatisch, aber fehlende Unterstützung als Diagnose melden (Fahrbefehle bleiben möglich). Standard: dynamische Ausnahme entfernen; statische Ausnahmen müssen in der Firmware entfernt werden.",
+          "mode": "Direkte Tastensteuerung für kompatible Steuerungen mit zwei Richtungstasten. Die übrigen Modi dienen der Diagnose und Erprobung."
         }
       }
     },
@@ -50,10 +51,10 @@
   "selector": {
     "mode": {
       "options": {
-        "read": "Nur lesen",
-        "test": "Richtungstest mit Stoppanforderung",
-        "drive": "Fahrt mit Positionsüberwachung",
-        "direct": "Direkte Tastensteuerung (experimentell)"
+        "read": "Nur Positionsabfrage (Diagnose)",
+        "test": "Testmodus – Richtungs- und Stoppprüfung",
+        "drive": "Testmodus – Fahrt mit aktiver Positionsüberwachung",
+        "direct": "Direkte Tastensteuerung (empfohlen)"
       }
     },
     "mtu_mode": {

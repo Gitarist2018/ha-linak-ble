@@ -1,6 +1,17 @@
-# LINAK BLE TV-Lift · 1.4.11
+# LINAK BLE TV-Lift · 1.4.12
 
-Experimentelle Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Ein Update startet keine Fahrt. Standardmäßig ist „Nur lesen“ eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.12
+
+Die Benutzeroberfläche unterscheidet nun klar zwischen der empfohlenen Direktsteuerung und den Diagnose- und Testmodi:
+
+- **Direkte Tastensteuerung (empfohlen)** – Richtungsimpulse wie bei der Zweitasten-Fernbedienung; Positionsabfrage im Nachgang.
+- **Nur Positionsabfrage (Diagnose)** – keine Fahrbefehle.
+- **Testmodus – Richtungs- und Stoppprüfung** – experimentelle Prüfung.
+- **Testmodus – Fahrt mit aktiver Positionsüberwachung** – überwachte Testfahrt.
+
+Nur Bezeichnungen und Hilfetexte ändern sich. Gespeicherte Betriebsarten, Entitäts-IDs, Standardwerte und Fahrlogik bleiben unverändert. Die optionale MTU-Optimierung und der experimentelle Impuls-Stopp in den Testmodi bleiben separat gekennzeichnet. Bluetooth ist kein Not-Aus.
 
 ## Änderungen in 1.4.11
 

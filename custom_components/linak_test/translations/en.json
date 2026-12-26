@@ -20,7 +20,7 @@
     "step": {
       "init": {
         "title": "TV-Lift",
-        "description": "Supervise with clear travel and independent stop control. The direction test starts the stop check after 0.4 s. Pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Bluetooth is not an emergency stop. Interval 0 disables polling. Direct button control reads position once on a new connection to verify the link, then sends one direction pulse per press and holds the link for 45 s. The position value does not determine the pulse. Position is read afterwards. Separate stop is disabled in this mode.\n\n**Optional MTU optimisation** (status code: {mtu_status}). The standard ESPHome Bluetooth proxy still works. For automatic exceptions on ESP32 with ESPHome 2026.12.2, add the following YAML to the existing configuration (extend the existing packages block). Remove the old static bluetooth_connection override first.\n\n```yaml\n{mtu_yaml}\n```\n\nValidate and compile before installing via OTA. The integration then synchronises the MAC automatically; the MTU status diagnostic sensor shows confirmation. Standard removes only dynamic exceptions. Old static firmware cannot be detected automatically. [Firmware guide](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
+        "description": "**Recommended: Direct button control.** This mirrors the two direction buttons of the original remote. After a brief position read to verify a new connection, each button press sends exactly one direction pulse. Pressing the same direction again during travel requests a stop if the LINAK controller supports this button behaviour. The controller itself determines movement and end positions. Position is read afterwards and does not determine the pulse. The Bluetooth link is held for 45 s for further input. Separate stop is disabled in this mode.\n\n**Diagnostics and test modes:** Position reading only sends no movement commands. Both test modes actively monitor motion. The direction test starts the stop check after 0.4 s. Experimental pulse stop can repeat the direction command once during measured movement. Travel may continue or restart. Interval 0 disables periodic polling.\n\nOperate under supervision with clear travel and independent stop control. Bluetooth is not an emergency stop.\n\n**Optional MTU optimisation** (status code: {mtu_status}). The standard ESPHome Bluetooth proxy still works. For automatic exceptions on ESP32 with ESPHome 2026.12.2, add the following YAML to the existing configuration (extend the existing packages block). Remove the old static bluetooth_connection override first.\n\n```yaml\n{mtu_yaml}\n```\n\nValidate and compile before installing via OTA. The integration then synchronises the MAC automatically; the MTU status diagnostic sensor shows confirmation. Standard removes only dynamic exceptions. Old static firmware cannot be detected automatically. [Firmware guide](https://github.com/Gitarist2018/ha-linak-ble/tree/esphome-mtu-dynamic-2026.12.2-v1/firmware).",
         "data": {
           "lift_name": "Lift name",
           "source": "Bluetooth proxy",
@@ -35,7 +35,8 @@
         },
         "data_description": {
           "lift_name": "Display name of the lift and position sensor. Existing entity IDs remain unchanged.",
-          "mtu_mode": "Automatic configures a compatible proxy. Skip is the same but reports missing support (motor commands stay usable). Standard removes the dynamic exception; static exceptions require a firmware change."
+          "mtu_mode": "Automatic configures a compatible proxy. Skip is the same but reports missing support (motor commands stay usable). Standard removes the dynamic exception; static exceptions require a firmware change.",
+          "mode": "Direct button control for compatible two-button controllers. The other modes are for diagnostics and testing."
         }
       }
     },
@@ -50,10 +51,10 @@
   "selector": {
     "mode": {
       "options": {
-        "read": "Read only",
-        "test": "Direction test with stop request",
-        "drive": "Monitored travel",
-        "direct": "Direct button control (experimental)"
+        "read": "Position reading only (diagnostics)",
+        "test": "Test mode – direction and stop check",
+        "drive": "Test mode – travel with active position monitoring",
+        "direct": "Direct button control (recommended)"
       }
     },
     "mtu_mode": {
