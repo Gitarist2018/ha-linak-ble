@@ -62,8 +62,28 @@ class LinakFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class LiftOptions(config_entries.OptionsFlowWithReload):
+    MODES = ("read", "test", "drive", "direct")
+
     async def async_step_init(self, user_input=None):
+        """Choose the profile first; HA forms cannot reactively hide fields."""
         errors = {}
+        if user_input is not None:
+            if user_input.get("mode") in self.MODES:
+                self._selected_mode = user_input["mode"]
+                return await self.async_step_profile()
+            errors["mode"] = "invalid_mode"
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required("mode", default=self.config_entry.options.get("mode", "read")):
+                    selector.SelectSelector({"options": list(self.MODES), "translation_key": "mode"}),
+            }),
+            errors=errors,
+        )
+
+    async def async_step_profile(self, user_input=None):
+        errors = {}
+        mode = self._selected_mode
         route = selected_route(self.config_entry)
         current = route["source"]
         current_name = lift_name(self.config_entry)
@@ -75,33 +95,41 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
             choices[source] = f"{dev.scanner.name} ({source}) · {dev.advertisement.rssi} dBm"
         # Always permit keeping the configured route, including when it is offline.
         choices.setdefault(current, current)
+        numeric = [
+            ("opened", 40, 0, 65534), ("closed", 2670, 0, 65534),
+            ("tolerance", 5, 0, 100), ("interval", 0, 0, 3600),
+        ]
+        if mode == "direct":
+            numeric.append(("direct_keep_alive", 45, 0, 120))
+        elif mode == "drive":
+            numeric.append(("keep_alive", 0, 0, 30))
+        visible = {"lift_name", "source", "mtu_mode", *(key for key, *_ in numeric)}
+        if mode in ("test", "drive"):
+            visible.add("pulse_stop")
+        # Hidden fields remain stored for later profile switches, but cannot be edited here.
+        opts = dict(self.config_entry.options)
         if user_input is not None:
-            requested = user_input.get("source", current)
-            requested_name = user_input.get("lift_name", current_name).strip()
+            submitted = {key: value for key, value in user_input.items() if key in visible}
+            opts.update(submitted)
+            requested = opts.get("source", current)
+            requested_name = opts.get("lift_name", current_name).strip()
             runtime = getattr(self.config_entry, "runtime_data", None)
             lift = getattr(runtime, "lift", None)
             if not requested_name:
                 errors["lift_name"] = "invalid_lift_name"
             elif requested not in choices:
                 errors["source"] = "proxy_not_seen"
-            elif (requested != current or requested_name != current_name
-                  or user_input.get("mtu_mode", self.config_entry.options.get("mtu_mode", DEFAULT_MODE))
-                  != self.config_entry.options.get("mtu_mode", DEFAULT_MODE)
-                  or user_input.get("direct_keep_alive", self.config_entry.options.get("direct_keep_alive", 45))
-                  != self.config_entry.options.get("direct_keep_alive", 45)) and (
-                getattr(runtime, "busy", False) or getattr(lift, "session_held", False)
-            ):
+            elif getattr(runtime, "busy", False) or getattr(lift, "session_held", False):
+                # Reloading settings must not interrupt a command or a retained link.
                 errors["base"] = "proxy_busy"
-            elif 0 < user_input["interval"] < 60:
+            elif 0 < opts.get("interval", 0) < 60:
                 errors["interval"] = "too_short"
-            elif abs(user_input["opened"] - user_input["closed"]) <= 2 * user_input["tolerance"]:
+            elif abs(opts.get("opened", 40) - opts.get("closed", 2670)) <= 2 * opts.get("tolerance", 5):
                 errors["base"] = "overlap"
             else:
                 return self.async_create_entry(title="", data={
-                    **self.config_entry.options, **user_input, "source": requested,
-                    "lift_name": requested_name
+                    **opts, "source": requested, "lift_name": requested_name, "mode": mode
                 })
-        opts = user_input or self.config_entry.options
         selected = opts.get("source", current)
         schema = {
             vol.Required("lift_name", default=opts.get("lift_name", current_name)): str,
@@ -109,24 +137,19 @@ class LiftOptions(config_entries.OptionsFlowWithReload):
                 selector.SelectSelector({
                     "options": [{"value": key, "label": val} for key, val in choices.items()]
                 }),
-            vol.Required("mode", default=opts.get("mode", "read")):
-                selector.SelectSelector({"options": ["read", "test", "drive", "direct"], "translation_key": "mode"}),
-            vol.Required("pulse_stop", default=opts.get("pulse_stop", False)): bool,
             vol.Required("mtu_mode", default=opts.get("mtu_mode", DEFAULT_MODE)):
                 selector.SelectSelector({"options": ["auto", "skip", "standard"], "translation_key": "mtu_mode"}),
         }
-        for key, default, low, high in (
-            ("opened", 40, 0, 65534), ("closed", 2670, 0, 65534),
-            ("tolerance", 5, 0, 100), ("interval", 0, 0, 3600),
-            ("direct_keep_alive", 45, 0, 120), ("keep_alive", 0, 0, 30),
-        ):
+        if "pulse_stop" in visible:
+            schema[vol.Required("pulse_stop", default=opts.get("pulse_stop", False))] = bool
+        for key, default, low, high in numeric:
             schema[vol.Required(key, default=opts.get(key, default))] = vol.All(
                 vol.Coerce(int), vol.Range(min=low, max=high)
             )
         runtime = getattr(self.config_entry, "runtime_data", None)
         status = getattr(runtime, "mtu_status", {})
         return self.async_show_form(
-            step_id="init", data_schema=vol.Schema(schema), errors=errors,
+            step_id="profile", data_schema=vol.Schema(schema), errors=errors,
             description_placeholders={"mtu_status": status.get("state", "pending"),
                                       "mtu_yaml": PACKAGE_YAML},
         )

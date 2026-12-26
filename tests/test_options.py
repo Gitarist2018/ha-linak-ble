@@ -50,17 +50,61 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
             NS(scanner=NS(source="apollo", name="Apollo"), advertisement=NS(rssi=-90)),
         ]
 
+    async def asyncSetUp(self):
+        await self.flow.async_step_init({"mode": "direct"})
+        bluetooth.async_scanner_devices_by_address.reset_mock()
+
+    async def test_profile_selection_and_visible_fields(self):
+        form = await self.flow.async_step_init()
+        self.assertEqual(form["step_id"], "init")
+        self.assertEqual(set(form["data_schema"]), {"mode"})
+        self.assertEqual(form["data_schema"]["mode"]["options"], ["read", "test", "drive", "direct"])
+        common = {"lift_name", "source", "mtu_mode", "opened", "closed", "tolerance", "interval"}
+        for mode, extra in {
+            "direct": {"direct_keep_alive"},
+            "read": set(),
+            "test": {"pulse_stop"},
+            "drive": {"pulse_stop", "keep_alive"},
+        }.items():
+            form = await self.flow.async_step_init({"mode": mode})
+            self.assertEqual(form["step_id"], "profile")
+            self.assertEqual(set(form["data_schema"]), common | extra)
+        invalid = await self.flow.async_step_init({"mode": "invalid"})
+        self.assertEqual(invalid["errors"], {"mode": "invalid_mode"})
+
+    async def test_switching_profiles_preserves_hidden_values(self):
+        self.entry.options.update(direct_keep_alive=90, keep_alive=17, pulse_stop=True)
+        await self.flow.async_step_init({"mode": "drive"})
+        result = await self.flow.async_step_profile({"keep_alive": 22, "direct_keep_alive": 0})
+        self.assertEqual(result["data"]["mode"], "drive")
+        self.assertEqual(result["data"]["direct_keep_alive"], 90)
+        self.entry.options = result["data"]
+        await self.flow.async_step_init({"mode": "direct"})
+        result = await self.flow.async_step_profile({"direct_keep_alive": 60, "pulse_stop": False, "keep_alive": 0})
+        self.assertEqual(result["data"]["mode"], "direct")
+        self.assertEqual(result["data"]["keep_alive"], 22)
+        self.assertTrue(result["data"]["pulse_stop"])
+        self.assertEqual(result["data"]["direct_keep_alive"], 60)
+
+    async def test_mode_switch_does_not_save_until_profile_submitted(self):
+        await self.flow.async_step_init({"mode": "read"})
+        self.assertEqual(self.entry.options["mode"], "direct")
+        self.entry.runtime_data.lift.session_held = True
+        result = await self.flow.async_step_profile({})
+        self.assertEqual(result["errors"], {"base": "proxy_busy"})
+        self.assertEqual(self.entry.options["mode"], "direct")
+
     async def test_direct_hold_defaults_and_independent_setting(self):
         with patch.object(vol, "Required", wraps=vol.Required) as required, patch.object(
             vol, "Range", wraps=vol.Range
         ) as ranges:
-            await self.flow.async_step_init()
+            await self.flow.async_step_profile()
             required.assert_any_call("direct_keep_alive", default=45)
-            required.assert_any_call("keep_alive", default=0)
+            self.assertNotIn("keep_alive", [call.args[0] for call in required.call_args_list])
             ranges.assert_any_call(min=0, max=120)
-            ranges.assert_any_call(min=0, max=30)
+            self.assertNotIn({"min": 0, "max": 30}, [call.kwargs for call in ranges.call_args_list])
         for seconds in (0, 90, 120):
-            result = await self.flow.async_step_init({**self.entry.options, "direct_keep_alive": seconds})
+            result = await self.flow.async_step_profile({**self.entry.options, "direct_keep_alive": seconds})
             self.assertEqual(result["type"], "entry")
             self.assertEqual(result["data"]["direct_keep_alive"], seconds)
             self.assertEqual(result["data"]["keep_alive"], 0)
@@ -69,27 +113,27 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
         for busy, held in [(True, False), (False, True)]:
             self.entry.runtime_data.busy = busy
             self.entry.runtime_data.lift.session_held = held
-            result = await self.flow.async_step_init({**self.entry.options, "direct_keep_alive": 90})
+            result = await self.flow.async_step_profile({**self.entry.options, "direct_keep_alive": 90})
             self.assertEqual(result["errors"], {"base": "proxy_busy"})
 
     async def test_mtu_settings_and_copyable_package(self):
-        result = await self.flow.async_step_init()
+        result = await self.flow.async_step_profile()
         self.assertEqual(result["data_schema"]["mtu_mode"]["options"],
                          ["auto", "skip", "standard"])
         self.assertIn("packages:", result["description_placeholders"]["mtu_yaml"])
         self.assertIn("linak-mtu.yaml@esphome-mtu-dynamic-2026.12.2-v1",
                       result["description_placeholders"]["mtu_yaml"])
-        result = await self.flow.async_step_init({**self.entry.options, "mtu_mode": "standard"})
+        result = await self.flow.async_step_profile({**self.entry.options, "mtu_mode": "standard"})
         self.assertEqual(result["type"], "entry")
         self.assertEqual(result["data"]["mtu_mode"], "standard")
 
     async def test_mtu_change_during_held_session_is_rejected(self):
         self.entry.runtime_data.lift.session_held = True
-        result = await self.flow.async_step_init({**self.entry.options, "mtu_mode": "standard"})
+        result = await self.flow.async_step_profile({**self.entry.options, "mtu_mode": "standard"})
         self.assertEqual(result["errors"], {"base": "proxy_busy"})
 
     async def test_old_offline_and_new_visible(self):
-        result = await self.flow.async_step_init()
+        result = await self.flow.async_step_profile()
         self.assertEqual(result["data_schema"]["source"]["options"], [
             {"value": "apollo", "label": "Apollo (apollo) · -90 dBm"},
             {"value": "atom", "label": "atom"},
@@ -99,7 +143,7 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selected_route(self.entry)["source"], "atom")
 
     async def test_switch_preserves_config_and_address(self):
-        result = await self.flow.async_step_init({**self.entry.options, "source": "apollo"})
+        result = await self.flow.async_step_profile({**self.entry.options, "source": "apollo"})
         self.assertEqual(result["type"], "entry")
         self.entry.options = result["data"]
         self.assertEqual(selected_route(self.entry), {"address": "lift", "source": "apollo"})
@@ -109,26 +153,26 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.entry.options["future_option"])
 
     async def test_unknown_proxy_rejected(self):
-        result = await self.flow.async_step_init({**self.entry.options, "source": "other"})
+        result = await self.flow.async_step_profile({**self.entry.options, "source": "other"})
         self.assertEqual(result["errors"], {"source": "proxy_not_seen"})
 
     async def test_busy_or_held_rejects_switch(self):
         for busy, held in [(True, False), (False, True)]:
             self.entry.runtime_data.busy = busy
             self.entry.runtime_data.lift.session_held = held
-            result = await self.flow.async_step_init({**self.entry.options, "source": "apollo"})
+            result = await self.flow.async_step_profile({**self.entry.options, "source": "apollo"})
             self.assertEqual(result["errors"], {"base": "proxy_busy"})
 
     async def test_current_proxy_can_remain_offline(self):
-        result = await self.flow.async_step_init({**self.entry.options, "source": "atom"})
+        result = await self.flow.async_step_profile({**self.entry.options, "source": "atom"})
         self.assertEqual(result["type"], "entry")
         self.assertEqual(result["data"]["source"], "atom")
 
     async def test_existing_name_default_and_rename(self):
         with patch.object(vol, "Required", wraps=vol.Required) as required:
-            await self.flow.async_step_init()
+            await self.flow.async_step_profile()
             required.assert_any_call("lift_name", default="Männertraum")
-        result = await self.flow.async_step_init({**self.entry.options, "lift_name": "  Fernseher  "})
+        result = await self.flow.async_step_profile({**self.entry.options, "lift_name": "  Fernseher  "})
         self.assertEqual(result["type"], "entry")
         self.entry.options = result["data"]
         self.assertEqual(lift_name(self.entry), "Fernseher")
@@ -139,20 +183,20 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_new_entry_rename_does_not_change_id(self):
         self.entry.data.update(lift_name="TV-Lift", object_id="tv_lift")
-        result = await self.flow.async_step_init({**self.entry.options, "lift_name": "TV Schlafzimmer"})
+        result = await self.flow.async_step_profile({**self.entry.options, "lift_name": "TV Schlafzimmer"})
         self.entry.options = result["data"]
         self.assertEqual(lift_name(self.entry), "TV Schlafzimmer")
         self.assertEqual(lift_object_id(self.entry), "tv_lift")
 
     async def test_empty_name_rejected(self):
-        result = await self.flow.async_step_init({**self.entry.options, "lift_name": "  "})
+        result = await self.flow.async_step_profile({**self.entry.options, "lift_name": "  "})
         self.assertEqual(result["errors"], {"lift_name": "invalid_lift_name"})
 
     async def test_busy_or_held_rejects_rename(self):
         for busy, held in [(True, False), (False, True)]:
             self.entry.runtime_data.busy = busy
             self.entry.runtime_data.lift.session_held = held
-            result = await self.flow.async_step_init({**self.entry.options, "lift_name": "TV"})
+            result = await self.flow.async_step_profile({**self.entry.options, "lift_name": "TV"})
             self.assertEqual(result["errors"], {"base": "proxy_busy"})
 
 

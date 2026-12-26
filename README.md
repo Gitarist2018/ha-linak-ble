@@ -1,6 +1,28 @@
-# LINAK BLE TV-Lift · 1.4.15
+# LINAK Fernbedienung · 1.4.16
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.16
+
+- Der Anzeigename lautet jetzt **LINAK Fernbedienung**. Integrationsdomain, vorhandene Entitäts-IDs, gespeicherte Positionen und Automationen bleiben unverändert.
+- Optionen in zwei Schritten: zuerst Betriebsart wählen, anschließend die passenden Einstellungen bearbeiten.
+- Direkte Tastensteuerung: nur direkter Nachlauf. Richtungs- und Stoppprüfung: nur experimenteller Impuls-Stopp. Fahrt mit aktiver Positionsüberwachung: experimenteller Impuls-Stopp und Nachlauf für überwachte Fahrt. Nur Positionsabfrage: keine Fahr- oder Nachlaufoptionen. Allgemeine Einstellungen bleiben in allen Betriebsarten verfügbar.
+- Inaktive Optionen bleiben gespeichert und werden beim Wechsel der Betriebsart wieder angeboten. Speichern während eines laufenden Befehls oder gehaltenen Bluetooth-Sitzung wird abgelehnt, damit der Reload diese nicht abbricht. Keine Änderung der Fahrbefehle oder Firmware.
+
+### Positionsverlauf ohne Antippen
+
+Die Beschriftung der Zeitbalken in der eingebauten Home-Assistant-Verlaufsansicht wird vom Frontend bestimmt, nicht von der Integration. Für eine direkt lesbare Liste der Zustandswechsel kann ergänzend eine Aktivitätskarte im Dashboard verwendet werden (Entitäts-ID bei Bedarf anpassen):
+
+```yaml
+type: logbook
+target:
+  entity_id:
+    - sensor.maennertraum_position
+hours_to_show: 24
+title: Lift – Positionsverlauf
+```
+
+Der bestehende Positionssensor bleibt unverändert und speichert weiterhin die letzte gemessene Ruheposition (geöffnet, geschlossen oder teilweise geöffnet). Eine Position kann veraltet sein, wenn keine frische Messung erfolgt.
 
 ## Änderungen in 1.4.15
 
@@ -196,9 +218,9 @@ Die Option „Experimenteller Impuls-Stopp“ ist standardmäßig aus. Endlagen,
 
 ## Installation und Update
 
-In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK BLE Verbindungstest“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
+In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK Fernbedienung“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
 
-Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Verbindungstest“ suchen. Lift benennen und Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
+Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK Fernbedienung“ suchen. Lift benennen und Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
 
 ## Inbetriebnahme ohne Stromreset bei bereits gekoppeltem Lift
 
