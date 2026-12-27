@@ -22,6 +22,8 @@ PREPARE_SECONDS = 12.0
 CONNECTION_RETRIES = 2
 DIRECT_HOLD_SECONDS = 45.0
 DIRECT_READ_INTERVAL = 1.5
+DIRECT_READ_RETRY_INTERVAL = 0.15
+DIRECT_READ_RETRIES = 2
 DIRECT_TRAVEL_MAX_GAP = 3.5
 DIRECT_REFRESH_SECONDS = 1.0
 _LOGGER = logging.getLogger(__name__)
@@ -75,6 +77,7 @@ class Lift(CoverEntity):
         self._initial_task = None
         self._direct_timer = None
         self._direct_reading = False
+        self._direct_read_failures = 0
         self._direct_pending = False
         self._direct_settled = False
         self._direct_target = None
@@ -422,6 +425,7 @@ class Lift(CoverEntity):
         await self._run(action)
 
     def _clear_travel(self):
+        self._direct_read_failures = 0
         self._direct_settled = False
         self._direct_target = None
         self._direct_motion = False
@@ -447,7 +451,7 @@ class Lift(CoverEntity):
         except Exception:
             _LOGGER.exception("LINAK Fahrtabschluss konnte nicht gemeldet werden")
 
-    def _observe_direct_stillness(self, value, speed):
+    def _observe_direct_stillness(self, value, speed, *, confirmed=False):
         """End post-command reads, not the Bluetooth hold, after confirmed rest."""
         limit = endpoint(value, self.options, strict=False)
         if speed or (self._direct_last is not None and
@@ -464,7 +468,7 @@ class Lift(CoverEntity):
         same = self._direct_stationary is not None and (
             self._direct_stationary == stationary or
             (limit in ("open", "closed") and self._direct_stationary[1] == limit))
-        if (same and (limit == self._direct_target or self._direct_motion)
+        if ((same or confirmed) and (limit == self._direct_target or self._direct_motion)
                 and self._travel is None):
             self._direct_settled = True
             if self._direct_timer is not None:
@@ -473,16 +477,18 @@ class Lift(CoverEntity):
             self._event(f"direct position settled · {limit} · {value}")
         self._direct_stationary = stationary
 
-    def _schedule_direct_read(self, held):
+    def _schedule_direct_read(self, held, delay=None):
+        if delay is None:
+            delay = DIRECT_READ_INTERVAL
         if (self._held is held and not self.removing and not self._direct_pending
                 and not self._direct_settled):
             if self._direct_timer is not None:
                 self._direct_timer.cancel()
                 self._direct_timer = None
             loop = asyncio.get_running_loop()
-            if loop.time() + DIRECT_READ_INTERVAL < held[2]:
+            if loop.time() + delay < held[2]:
                 self._direct_timer = loop.call_later(
-                    DIRECT_READ_INTERVAL, self._start_direct_read, held)
+                    delay, self._start_direct_read, held)
 
     def _start_direct_read(self, held):
         self._direct_timer = None
@@ -500,6 +506,7 @@ class Lift(CoverEntity):
         self._direct_reading = True
         self.idle.clear()
         retry = False
+        delay = DIRECT_READ_INTERVAL
         completed = None
         try:
             self.set_phase("direct_reading")
@@ -507,6 +514,9 @@ class Lift(CoverEntity):
             if not client.is_connected:
                 raise LiftError("Bluetooth-Verbindung getrennt")
             value, speed = await sample(client)
+            if self._direct_read_failures:
+                self._event(f"direct read recovered · {self._direct_read_failures} timeout(s)")
+                self._direct_read_failures = 0
             direction = None
             if speed:
                 increasing_opens = self.options.get("opened", 40) > self.options.get("closed", 2670)
@@ -529,14 +539,39 @@ class Lift(CoverEntity):
                     self._travel = None
                 self._travel_at = now
             if self._direct_target is not None and not self._direct_pending:
-                self._observe_direct_stillness(value, speed)
+                self._observe_direct_stillness(value, speed, confirmed=completed is not None)
             retry = not self._direct_settled
         except asyncio.CancelledError:
             self._clear_travel()
             raise
         except Exception as exc:
-            self._clear_travel()
-            self._event(f"direct read failed: {type(exc).__name__}")
+            # Retry only a timeout on the still-held link, releasing the
+            # adapter lock between reads. Never repeat a motor command.
+            if isinstance(exc, TimeoutError):
+                self._direct_read_failures += 1
+                self._travel_sample = None
+                self._direct_stationary = None
+                now = asyncio.get_running_loop().time()
+                # A missing sample does not extend the allowed measurement gap.
+                if self._travel is not None and now - self._travel_at > DIRECT_TRAVEL_MAX_GAP:
+                    self._event("full travel discarded · measurement gap")
+                    self._travel = None
+                retry = (self._direct_read_failures <= DIRECT_READ_RETRIES
+                         and self._direct_target is not None and held[0].is_connected
+                         and not self._direct_pending and not self.removing
+                         and now + DIRECT_READ_RETRY_INTERVAL < held[2])
+                if retry:
+                    delay = DIRECT_READ_RETRY_INTERVAL
+                    self._event(f"direct read timeout · retry {self._direct_read_failures}/{DIRECT_READ_RETRIES}")
+                else:
+                    self._event("direct read failed: TimeoutError · retries stopped")
+            else:
+                self._event(f"direct read failed: {type(exc).__name__}")
+            if not retry:
+                self._clear_travel()
+                if self._direct_timer is not None:
+                    self._direct_timer.cancel()
+                    self._direct_timer = None
             self._record(None)
             if not held[0].is_connected:
                 try:
@@ -544,8 +579,8 @@ class Lift(CoverEntity):
                 except Exception as disconnect_exc:
                     self._event("disconnect unconfirmed")
                     _LOGGER.warning("LINAK Trennung nicht bestätigt: %s", disconnect_exc)
-            # Do not keep polling a failed link. Next explicit command can use
-            # the held connection if still connected or open a new one.
+            # Other failures, exhausted retries and a lost link require a
+            # new explicit command or a separate configured position read.
         finally:
             runtime.busy = False
             self._direct_reading = False
@@ -554,7 +589,7 @@ class Lift(CoverEntity):
             if completed is not None:
                 self._emit_travel(completed)
             if retry:
-                self._schedule_direct_read(held)
+                self._schedule_direct_read(held, delay)
 
     async def _direct_command(self, action):
         runtime = self.entry.runtime_data
@@ -625,6 +660,7 @@ class Lift(CoverEntity):
                             attempted = True
                             # Use only a fresh measurement for full-travel proof.
                             start, self._travel_sample = self._travel_sample, None
+                            self._direct_read_failures = 0
                             self._direct_settled = False
                             self._direct_target = action
                             self._direct_motion = bool(start is not None and start[1])

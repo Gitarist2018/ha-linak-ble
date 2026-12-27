@@ -41,6 +41,12 @@ once (up to one second) when needed for full-trip recognition. A failed refresh
 does not establish a full trip or cause a pulse to be repeated. External operation
 after monitoring stops is not detected without a new position read.
 
+A transient read timeout in direct mode is retried up to twice on the same
+connected session, after 150 ms each, without extending the hold or repeating any
+motor pulse. Button presses take priority over scheduled retries. A recovered
+sample can still contribute to a full-trip event only within the existing
+3.5-second maximum measurement gap and other full-trip criteria.
+
 ## Limitations
 Additional models and proxy combinations require real-world validation.
 The position may be stale if the device is unreachable or is operated externally.

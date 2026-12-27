@@ -1,4 +1,4 @@
-# LINAK BLE Fernbedienung · 2.0.1
+# LINAK BLE Fernbedienung · 2.0.2
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
 
@@ -15,6 +15,13 @@ Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuer
 Unabhängige Community-Integration; keine offizielle Modline- oder LINAK-Software. Die Kompatibilität ist am jeweiligen Lift zu prüfen. Bluetooth ist kein Not-Aus.
 
 **Wichtig für Bestandsinstallationen:** Version 2.0 verwendet die Domain `linak_ble_remote` statt `linak_test`. Vor dem Neustart nach einem Update die [Migrationsanleitung](docs/migration-2.0.md) beachten. Die Firmware-URL bleibt unverändert.
+
+## Änderungen in 2.0.2
+
+- Ein Timeout beim automatischen Positionslesen im Direktmodus bricht die Messreihe nicht mehr sofort ab. Auf der noch verbundenen Bluetooth-Sitzung sind bis zu zwei erneute Leseversuche mit jeweils 150 ms Pause möglich. Eine erfolgreiche Messung setzt den Fehlerzähler zurück; die normale Positionsüberwachung läuft weiter.
+- Der Nachlauf wird nicht verlängert. Ein neuer Tastendruck hat Vorrang vor einer geplanten Wiederholung. Bei Verbindungsverlust, anderen Lesefehlern oder ausgeschöpften Wiederholungen wird die Messreihe beendet. Fahrimpulse werden niemals automatisch wiederholt.
+- Die vollständige Fahrt kann nach einem kurzzeitigen Timeout weiterhin erkannt werden, sofern die vorhandenen Kriterien und die maximale Messlücke von 3,5 s eingehalten werden. Bei längerer Messlücke bleibt der Fahrtauslöser aus, auch wenn die Endposition anschließend gelesen wird.
+- Im Befehlsprotokoll stehen die Leseversuche und die erfolgreiche Wiederaufnahme. Die Firmware, Automationen, Einstellungen und Entitäten bleiben unverändert.
 
 ## Änderungen in 2.0.1
 

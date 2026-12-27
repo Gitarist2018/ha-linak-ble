@@ -1341,12 +1341,104 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
             await self.lift.async_open_cover()
             await self.observe_direct(self.moving(1900, -20))
             if fault:
-                await self.observe_direct(TimeoutError())
+                await self.observe_direct(motor.LiftError("invalid position"))
             else:
                 self.lift._travel_at -= cover.DIRECT_TRAVEL_MAX_GAP + 1
             await self.observe_direct(self.moving(500, -20), 40, 40)
             self.lift._emit_travel.assert_not_called()
             await self.lift.release_session()
+
+    async def test_direct_timeout_recovers_full_travel_within_gap(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        held = self.lift._held
+        await self.observe_direct(self.moving(1900, -20), TimeoutError())
+        self.assertEqual(self.lift._direct_read_failures, 1)
+        self.assertLess(self.lift._direct_timer.when() - asyncio.get_running_loop().time(), 0.2)
+        self.assertFalse(self.runtime.busy)
+        await self.observe_direct(self.moving(500, -20), 40, 40)
+        self.lift._emit_travel.assert_called_once_with("open")
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+        self.assertTrue(self.lift._direct_settled)
+        self.assertIsNone(self.lift._direct_timer)
+        self.assertIs(self.lift._held, held)
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_direct_timeout_gap_still_disqualifies_full_travel(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1900, -20), TimeoutError())
+        self.lift._travel_at -= cover.DIRECT_TRAVEL_MAX_GAP + 1
+        await self.observe_direct(self.moving(500, -20), 40, 40)
+        self.lift._emit_travel.assert_not_called()
+        self.assertTrue(self.lift._direct_settled)
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_direct_timeout_at_end_requires_two_valid_endpoint_samples(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(800, -20), 40, TimeoutError())
+        self.lift._emit_travel.assert_not_called()
+        self.assertFalse(self.lift._direct_settled)
+        await self.observe_direct(40)
+        self.lift._emit_travel.assert_called_once_with("open")
+        self.assertTrue(self.lift._direct_settled)
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_direct_timeout_retry_limit_and_new_command(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        held = self.lift._held
+        await self.observe_direct(TimeoutError(), TimeoutError(), TimeoutError())
+        self.assertIsNone(self.lift._direct_timer)
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertIs(self.lift._held, held)
+        self.assertEqual(self.client.read_gatt_char.await_count, 4)
+        self.assertEqual(self.writes(), ["4600"])
+        await self.lift.async_open_cover()
+        await self.observe_direct(TimeoutError())
+        self.assertEqual(self.lift._direct_read_failures, 1)
+        self.assertIsNotNone(self.lift._direct_timer)
+        self.assertEqual(self.writes(), ["4600", "4600"])
+
+    async def test_direct_retry_timer_recovery_without_command(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        self.inputs(2670, self.moving(900, -20), TimeoutError(), 40, 40)
+        with patch.object(cover, "DIRECT_READ_INTERVAL", 0.03), patch.object(
+                cover, "DIRECT_READ_RETRY_INTERVAL", 0.01):
+            await self.lift.async_open_cover()
+            await real_sleep(0.2)
+        self.assertEqual(self.client.read_gatt_char.await_count, 5)
+        self.lift._emit_travel.assert_called_once_with("open")
+        self.assertTrue(self.lift.session_held)
+        self.assertTrue(self.lift._direct_settled)
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_direct_disconnected_timeout_does_not_retry(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        async def lost(*args):
+            self.client.is_connected = False
+            raise TimeoutError
+        self.client.read_gatt_char.side_effect = lost
+        await self.lift._direct_read(self.lift._held)
+        self.assertFalse(self.lift.session_held)
+        self.assertIsNone(self.lift._direct_timer)
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_direct_retry_respects_hold_deadline(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        client, stack, _ = self.lift._held
+        self.lift._held = (client, stack, asyncio.get_running_loop().time() + 0.05)
+        await self.observe_direct(TimeoutError())
+        self.assertIsNone(self.lift._direct_timer)
+        self.assertEqual(self.writes(), ["4600"])
 
     async def test_full_travel_direct_no_start_or_motion_proof(self):
         for start in (1200, 2670):
