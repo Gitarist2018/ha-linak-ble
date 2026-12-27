@@ -1,4 +1,4 @@
-# LINAK BLE Fernbedienung · 2.0.0
+# LINAK BLE Fernbedienung · 2.0.1
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
 
@@ -15,6 +15,13 @@ Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuer
 Unabhängige Community-Integration; keine offizielle Modline- oder LINAK-Software. Die Kompatibilität ist am jeweiligen Lift zu prüfen. Bluetooth ist kein Not-Aus.
 
 **Wichtig für Bestandsinstallationen:** Version 2.0 verwendet die Domain `linak_ble_remote` statt `linak_test`. Vor dem Neustart nach einem Update die [Migrationsanleitung](docs/migration-2.0.md) beachten. Die Firmware-URL bleibt unverändert.
+
+## Änderungen in 2.0.1
+
+- Direkte Tastensteuerung: Nach zwei stationären Messungen in der Zielendlage oder nach erkanntem Bewegungsverlauf und bestätigtem Zwischenhalt enden die automatischen Positionsabfragen. Die Bluetooth-Verbindung bleibt bis zum Ende des eingestellten Nachlaufs gehalten. Der nächste Richtungsimpuls setzt die Messungen wieder in Gang.
+- Bei einer gehaltenen Verbindung und absichtlich beendeter Messreihe wird eine ältere, gegenüberliegende Endlagenmessung bei Bedarf vor dem nächsten Tastendruck einmal aktualisiert (maximal eine Sekunde, innerhalb der vorhandenen Startfrist). Ein Lesefehler liefert keinen Fahrtnachweis, der Richtungsimpuls wird nicht wiederholt. Die Erkennung vollständiger Fahrten erfordert unverändert einen frischen Ausgangswert, beobachtete Bewegung und zwei stationäre Zielmessungen.
+- Das Befehlsprotokoll nennt den bestätigten Stillstand und Ergebnisse der vollständigen Fahrtenerkennung. Externe Bedienung nach dem Ende der Messreihe wird ohne zusätzliche regelmäßige Positionsabfrage nicht erfasst.
+- Keine neue Firmware oder Migration erforderlich. Entitäten und Ereignisnamen bleiben gleich.
 
 ## Änderungen in 2.0.0
 

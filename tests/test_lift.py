@@ -1206,7 +1206,92 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         await self.observe_direct(self.moving(600, 20), self.moving(2500, 20), 2670, 2670)
         self.lift._emit_travel.assert_called_once_with("closed")
         self.assertEqual(self.writes(), ["4600", "4700"])
-        self.assertEqual(self.client.read_gatt_char.await_count, 10)
+        self.assertEqual(self.client.read_gatt_char.await_count, 9)
+
+    async def test_direct_settled_stops_reads_keeps_link_and_position(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        held = self.lift._held
+        await self.observe_direct(self.moving(800, -20), 40)
+        self.assertFalse(self.lift._direct_settled)
+        await self.observe_direct(40)
+        self.assertTrue(self.lift._direct_settled)
+        self.assertIsNone(self.lift._direct_timer)
+        self.assertIs(self.lift._held, held)
+        self.lift._emit_travel.assert_called_once_with("open")
+        count = self.client.read_gatt_char.await_count
+        await self.observe_direct(TimeoutError())
+        self.assertEqual(self.client.read_gatt_char.await_count, count)
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+        await self.lift._expire(held)
+        self.assertFalse(self.lift.session_held)
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+
+    async def test_direct_refreshes_stale_settled_endpoint_for_next_trip(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(800, -20), 40, 40)
+        value, speed, stamp = self.lift._travel_sample
+        self.lift._travel_sample = (value, speed, stamp - 10)
+        self.inputs(40)
+        await self.lift.async_close_cover()
+        self.assertFalse(self.lift._direct_settled)
+        self.assertIsNotNone(self.lift._direct_timer)
+        await self.observe_direct(self.moving(800, 20), 2670, 2670)
+        self.assertEqual([c.args[0] for c in self.lift._emit_travel.call_args_list],
+                         ["open", "closed"])
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        self.client.connect.assert_awaited_once()
+
+    async def test_direct_failed_endpoint_refresh_does_not_repeat_or_block_pulse(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(800, -20), 40, 40)
+        self.lift._emit_travel.reset_mock()
+        value, speed, stamp = self.lift._travel_sample
+        self.lift._travel_sample = (value, speed, stamp - 10)
+        self.inputs(TimeoutError())
+        await self.lift.async_close_cover()
+        await self.observe_direct(self.moving(800, 20), 2670, 2670)
+        self.lift._emit_travel.assert_not_called()
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        self.assertEqual(self.lift._attr_current_cover_position, 0)
+ 
+    async def test_direct_waits_at_start_then_stops_polling_at_intermediate_rest(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        await self.observe_direct(2670, 2671, 2670)
+        self.assertFalse(self.lift._direct_settled)
+        await self.observe_direct(self.moving(1600, -20))
+        await self.lift.async_open_cover()
+        await self.observe_direct(1500)
+        self.assertFalse(self.lift._direct_settled)
+        await self.observe_direct(1500)
+        self.assertTrue(self.lift._direct_settled)
+        self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "between")
+        self.assertTrue(self.lift.session_held)
+        await self.lift.async_open_cover()
+        self.assertFalse(self.lift._direct_settled)
+        await self.observe_direct(self.moving(800, -20), 40, 40)
+        self.assertTrue(self.lift._direct_settled)
+        self.assertEqual(self.writes(), ["4600", "4600", "4600"])
+
+    async def test_direct_late_external_position_change_does_not_fake_trip(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(800, -20), 40, 40)
+        self.lift._emit_travel.reset_mock()
+        value, speed, stamp = self.lift._travel_sample
+        self.lift._travel_sample = (value, speed, stamp - 10)
+        self.inputs(1000)
+        await self.lift.async_close_cover()
+        await self.observe_direct(self.moving(1800, 20), 2670, 2670)
+        self.lift._emit_travel.assert_not_called()
+        self.assertEqual(self.writes(), ["4600", "4700"])
 
     async def test_full_travel_direct_stop_then_resume(self):
         self.enable_direct()

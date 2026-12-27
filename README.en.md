@@ -32,6 +32,15 @@ MTU optimisation is documented separately and is not required for setup.
 `linak_test` to `linak_ble_remote`. Follow the [migration guide](docs/migration-2.0.md)
 before restarting after an update. The firmware repository URL remains unchanged.
 
+## Position readings and connection hold
+Direct mode stops post-command position readings after two stationary samples at
+the target endpoint, or confirmed rest after observed movement. The connection
+remains available until the configured hold expires; new commands resume
+readings. A stale opposite endpoint on a settled, held connection is refreshed
+once (up to one second) when needed for full-trip recognition. A failed refresh
+does not establish a full trip or cause a pulse to be repeated. External operation
+after monitoring stops is not detected without a new position read.
+
 ## Limitations
 Additional models and proxy combinations require real-world validation.
 The position may be stale if the device is unreachable or is operated externally.

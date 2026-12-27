@@ -23,6 +23,7 @@ CONNECTION_RETRIES = 2
 DIRECT_HOLD_SECONDS = 45.0
 DIRECT_READ_INTERVAL = 1.5
 DIRECT_TRAVEL_MAX_GAP = 3.5
+DIRECT_REFRESH_SECONDS = 1.0
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -75,6 +76,11 @@ class Lift(CoverEntity):
         self._direct_timer = None
         self._direct_reading = False
         self._direct_pending = False
+        self._direct_settled = False
+        self._direct_target = None
+        self._direct_motion = False
+        self._direct_last = None
+        self._direct_stationary = None
         self._travel = None
         self._travel_sample = None
         self._travel_at = None
@@ -167,6 +173,8 @@ class Lift(CoverEntity):
         self.idle.clear()
         try:
             self.set_phase("disconnecting")
+            if self._travel is not None:
+                self._event("full travel discarded · hold expired")
             await self.release_session()
         except Exception as exc:
             self._event("disconnect unconfirmed")
@@ -414,6 +422,11 @@ class Lift(CoverEntity):
         await self._run(action)
 
     def _clear_travel(self):
+        self._direct_settled = False
+        self._direct_target = None
+        self._direct_motion = False
+        self._direct_last = None
+        self._direct_stationary = None
         self._travel = None
         self._travel_sample = None
         self._travel_at = None
@@ -434,8 +447,35 @@ class Lift(CoverEntity):
         except Exception:
             _LOGGER.exception("LINAK Fahrtabschluss konnte nicht gemeldet werden")
 
+    def _observe_direct_stillness(self, value, speed):
+        """End post-command reads, not the Bluetooth hold, after confirmed rest."""
+        limit = endpoint(value, self.options, strict=False)
+        if speed or (self._direct_last is not None and
+                     abs(value - self._direct_last) > self.options.get("tolerance", 5)):
+            self._direct_motion = True
+        self._direct_last = value
+        if speed or limit == "out_of_range":
+            self._direct_stationary = None
+            return
+        stationary = (value, limit)
+        # Do not stop at the old starting position while waiting for movement.
+        # Endpoints can vary slightly within their configured tolerance, while
+        # an intermediate stop requires two equal raw values.
+        same = self._direct_stationary is not None and (
+            self._direct_stationary == stationary or
+            (limit in ("open", "closed") and self._direct_stationary[1] == limit))
+        if (same and (limit == self._direct_target or self._direct_motion)
+                and self._travel is None):
+            self._direct_settled = True
+            if self._direct_timer is not None:
+                self._direct_timer.cancel()
+                self._direct_timer = None
+            self._event(f"direct position settled · {limit} · {value}")
+        self._direct_stationary = stationary
+
     def _schedule_direct_read(self, held):
-        if self._held is held and not self.removing and not self._direct_pending:
+        if (self._held is held and not self.removing and not self._direct_pending
+                and not self._direct_settled):
             if self._direct_timer is not None:
                 self._direct_timer.cancel()
                 self._direct_timer = None
@@ -446,14 +486,15 @@ class Lift(CoverEntity):
 
     def _start_direct_read(self, held):
         self._direct_timer = None
-        if self._held is held and not self.removing and not self._direct_pending:
+        if (self._held is held and not self.removing and not self._direct_pending
+                and not self._direct_settled):
             self.entry.async_create_background_task(
                 self.hass, self._direct_read(held), "linak_direct_read")
 
     async def _direct_read(self, held):
         runtime = self.entry.runtime_data
         if (self._held is not held or self.removing or runtime.busy or self._direct_pending
-                or asyncio.get_running_loop().time() >= held[2]):
+                or self._direct_settled or asyncio.get_running_loop().time() >= held[2]):
             return
         runtime.busy = True
         self._direct_reading = True
@@ -477,14 +518,19 @@ class Lift(CoverEntity):
             self._travel_sample = (value, speed, now)
             if self._travel is not None:
                 if now - self._travel_at > DIRECT_TRAVEL_MAX_GAP or self._direct_pending:
+                    self._event("full travel discarded · measurement gap or new command")
                     self._travel = None
                 elif self._travel.observe(value, speed):
                     completed = self._travel.target
+                    self._event(f"full travel confirmed · {completed}")
                     self._travel = None
                 elif not self._travel.valid:
+                    self._event("full travel discarded · motion or endpoint sequence")
                     self._travel = None
                 self._travel_at = now
-            retry = True
+            if self._direct_target is not None and not self._direct_pending:
+                self._observe_direct_stillness(value, speed)
+            retry = not self._direct_settled
         except asyncio.CancelledError:
             self._clear_travel()
             raise
@@ -515,6 +561,8 @@ class Lift(CoverEntity):
         clock = asyncio.get_running_loop().time
         received = clock()
         # Every further direction request invalidates an uncompleted trip.
+        if self._travel is not None:
+            self._event("full travel discarded · new direction request")
         self._travel = None
         deadline = received + DIRECT_START_SECONDS
         self._event(f"direct {action} received ({self.phase})")
@@ -547,6 +595,24 @@ class Lift(CoverEntity):
                 async with self._session(action, received + PREPARE_SECONDS) as client:
                     if self.removing or self.abort.is_set():
                         return
+                    # After intentional read suspension, refresh an aged opposite
+                    # endpoint once for full-travel recognition. A failed read does
+                    # not select, repeat or suppress a direction pulse.
+                    start = self._travel_sample
+                    if (self._direct_settled and start is not None
+                            and clock() - start[2] > DIRECT_TRAVEL_MAX_GAP
+                            and not start[1]
+                            and endpoint(start[0], self.options, strict=False) ==
+                            ("closed" if action == "open" else "open")
+                            and clock() + DIRECT_REFRESH_SECONDS < deadline):
+                        self._travel_sample = None
+                        try:
+                            async with asyncio.timeout(DIRECT_REFRESH_SECONDS):
+                                value, speed = await sample(client)
+                            self._travel_sample = (value, speed, clock())
+                            self._event("direct endpoint refreshed")
+                        except Exception as exc:
+                            self._event(f"direct endpoint refresh failed: {type(exc).__name__}")
                     if clock() < deadline:
                         increasing_opens = self.options.get("opened", 40) > self.options.get("closed", 2670)
                         command = INCREASE if (action == "open") == increasing_opens else DECREASE
@@ -557,14 +623,20 @@ class Lift(CoverEntity):
                             return
                         if clock() < deadline:
                             attempted = True
-                            # No extra GATT traffic: use the fresh priming read or
-                            # latest sample on this still-held authenticated link.
+                            # Use only a fresh measurement for full-travel proof.
                             start, self._travel_sample = self._travel_sample, None
+                            self._direct_settled = False
+                            self._direct_target = action
+                            self._direct_motion = bool(start is not None and start[1])
+                            self._direct_last = start[0] if start is not None else None
+                            self._direct_stationary = None
                             trip = None
                             if start is not None and clock() - start[2] <= DIRECT_TRAVEL_MAX_GAP:
                                 trip = FullTravel(start[0], start[1], action, self.options, endpoint)
                             await send(client, command)
                             self._travel = trip if trip is not None and trip.valid else None
+                            if self._travel is None:
+                                self._event("full travel not armed · no fresh opposite endpoint")
                             self._travel_at = clock()
                             self.set_phase("direct_sent")
                         else:
