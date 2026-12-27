@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from custom_components.linak_test.mtu import reconcile, normalize_mac, PACKAGE_YAML
+from custom_components.linak_ble_remote.mtu import reconcile, normalize_mac, PACKAGE_YAML
 
 LIFT = "CD:A5:11:22:DD:5B"
 APOLLO = "F0:9E:9E:7A:66:3A"

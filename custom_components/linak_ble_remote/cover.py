@@ -287,7 +287,7 @@ class Lift(CoverEntity):
     async def _restore_position(self):
         # Store only per-entry position data, and never restore a live state.
         self._position_store = Store(
-            self.hass, 1, f"linak_test.{self.entry.entry_id}.position", atomic_writes=True)
+            self.hass, 1, f"linak_ble_remote.{self.entry.entry_id}.position", atomic_writes=True)
         try:
             data = await self._position_store.async_load()
             if data is None:

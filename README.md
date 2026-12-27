@@ -1,6 +1,26 @@
-# LINAK BLE Fernbedienung · 1.4.19
+# LINAK BLE Fernbedienung · 2.0.0
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+[English introduction](README.en.md) · [Migration von Version 1.x](docs/migration-2.0.md) · [Optionale Proxy-Firmware](firmware/README.md)
+
+## Überblick
+
+- Zwei Richtungstasten wie bei der Originalfernbedienung (Öffnen, Schließen und erneuter Tastendruck zum Stoppen bei kompatibler Steuerung).
+- Bestätigte Endlagen und neustartsicher gespeicherte letzte Ruheposition.
+- Geräteauslöser für vollständig beobachtete Öffnungs- und Schließfahrten.
+- ESPHome-Bluetooth-Proxys, optional mit dynamischer MTU-Ausnahme.
+- Diagnosefunktionen und profilabhängige Einstellungen.
+
+Unabhängige Community-Integration; keine offizielle Modline- oder LINAK-Software. Die Kompatibilität ist am jeweiligen Lift zu prüfen. Bluetooth ist kein Not-Aus.
+
+**Wichtig für Bestandsinstallationen:** Version 2.0 verwendet die Domain `linak_ble_remote` statt `linak_test`. Vor dem Neustart nach einem Update die [Migrationsanleitung](docs/migration-2.0.md) beachten. Die Firmware-URL bleibt unverändert.
+
+## Änderungen in 2.0.0
+
+- Einheitliche technische Domain `linak_ble_remote`, Installationsordner und Ereignisname `linak_ble_remote_full_travel`.
+- Einmalige Migration für 1.x-Installationen: Konfiguration, Entitäts- und Geräte-IDs sowie gespeicherte Position bleiben bei erfolgreicher Offline-Migration erhalten. Geräteauslöser und direkte Ereignisautomationen müssen auf die neue Domain bzw. den neuen Ereignisnamen umgestellt werden.
+- Die Fahrbefehle, Positionsmessungen und ESPHome-Firmware sind unverändert. Kein automatischer Fahrimpuls bei Update oder Migration.
 
 ## Änderungen in 1.4.19
 
@@ -239,7 +259,7 @@ Die Option „Experimenteller Impuls-Stopp“ ist standardmäßig aus. Endlagen,
 
 ## Installation und Update
 
-In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK BLE Fernbedienung“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_test nach /config/custom_components/linak_test kopieren und neu starten.
+In HACS unter „Benutzerdefinierte Repositories“ die URL https://github.com/Gitarist2018/ha-linak-ble als Integration hinzufügen. „LINAK BLE Fernbedienung“ herunterladen und Home Assistant neu starten. Für Updates aus dem Hauptzweig bei Bedarf in HACS erneut herunterladen und main wählen. Alternativ den Ordner custom_components/linak_ble_remote nach /config/custom_components/linak_ble_remote kopieren und neu starten.
 
 Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste erhalten. Für eine neue Einrichtung unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach „LINAK BLE Fernbedienung“ suchen. Lift benennen und Empfänger und Adapter anhand von Name und Adresse wählen. Fehlt der Empfänger, aktives Scanning prüfen und die Einrichtung erneut öffnen.
 

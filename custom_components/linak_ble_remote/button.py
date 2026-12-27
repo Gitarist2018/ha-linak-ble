@@ -50,7 +50,7 @@ class Session:
             return
         runtime.busy = True
         self.task = self.entry.async_create_background_task(
-            self.hass, self.run(action), "linak_test_probe"
+            self.hass, self.run(action), "linak_ble_remote_probe"
         )
 
         self.task.add_done_callback(self._release)

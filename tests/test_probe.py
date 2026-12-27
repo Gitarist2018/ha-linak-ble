@@ -27,7 +27,7 @@ modules = {
            "homeassistant.components": NS(bluetooth=bt, persistent_notification=notify),
            "homeassistant.components.button": NS(ButtonEntity=object)}
 with patch.dict(sys.modules, modules):
-    from custom_components.linak_test import probe as p, button, pairing
+    from custom_components.linak_ble_remote import probe as p, button, pairing
 
 
 def sighting(has_uuid=False, source="chosen", name="BLE2LIN demo", address="receiver"):

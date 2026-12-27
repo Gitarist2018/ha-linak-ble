@@ -1,6 +1,6 @@
 """Conservative full-travel recognition; never controls the motor."""
 
-EVENT_TRAVEL = "linak_test_full_travel"
+EVENT_TRAVEL = "linak_ble_remote_full_travel"
 TRAVEL_TYPES = {"open": "full_open_completed", "closed": "full_close_completed"}
 
 

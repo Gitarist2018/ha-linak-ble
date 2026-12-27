@@ -59,7 +59,7 @@ modules = {
         async_load=AsyncMock(return_value=None), async_delay_save=Mock(), async_save=AsyncMock()))),
 }
 with patch.dict(sys.modules, modules):
-    from custom_components.linak_test import motor, cover, sensor
+    from custom_components.linak_ble_remote import motor, cover, sensor
 
 
 class LiftTests(unittest.IsolatedAsyncioTestCase):
@@ -1285,7 +1285,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         registry = Mock()
         registry.async_get_device.return_value = NS(id="lift-id")
         registry.async_get.side_effect = lambda device_id: NS(
-            identifiers={("linak_test", "fake")} if device_id == "lift-id" else {("else", "id")})
+            identifiers={("linak_ble_remote", "fake")} if device_id == "lift-id" else {("else", "id")})
         dr = NS(async_get=Mock(return_value=registry))
         event = NS(TRIGGER_SCHEMA=Mock(side_effect=lambda config: config),
                    CONF_EVENT_TYPE="event_type", CONF_EVENT_DATA="event_data",
@@ -1303,14 +1303,14 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
             self.lift.hass = NS(bus=NS(async_fire=Mock()))
             self.lift._emit_travel("open")
             self.lift.hass.bus.async_fire.assert_called_once_with(
-                "linak_test_full_travel", {"device_id": "lift-id",
+                "linak_ble_remote_full_travel", {"device_id": "lift-id",
                 "type": "full_open_completed", "entity_id": "cover.maennertraum", "position": 100})
             # Reuse the module objects loaded under the simulated HA imports.
-            with patch.dict(sys.modules, {"custom_components.linak_test.travel":
-                                          NS(EVENT_TRAVEL="linak_test_full_travel",
+            with patch.dict(sys.modules, {"custom_components.linak_ble_remote.travel":
+                                          NS(EVENT_TRAVEL="linak_ble_remote_full_travel",
                                              TRAVEL_TYPES={"open": "full_open_completed",
                                                            "closed": "full_close_completed"})}):
-                trigger = importlib.import_module("custom_components.linak_test.device_trigger")
+                trigger = importlib.import_module("custom_components.linak_ble_remote.device_trigger")
                 choices = await trigger.async_get_triggers(self.lift.hass, "lift-id")
                 self.assertEqual(len(choices), 2)
                 self.assertEqual(await trigger.async_get_triggers(self.lift.hass, "other"), [])
@@ -1342,7 +1342,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.writes(), ["4600"])
 
     async def test_full_travel_device_identity(self):
-        self.assertEqual(self.lift._attr_device_info["identifiers"], {("linak_test", "fake")})
+        self.assertEqual(self.lift._attr_device_info["identifiers"], {("linak_ble_remote", "fake")})
         self.assertEqual(self.lift.entity_id, "cover.maennertraum")
 
     async def test_direct_requests_uncached_services(self):
@@ -1680,7 +1680,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
                    async_delay_save=Mock(), async_save=AsyncMock())
         with patch.object(cover, "Store", return_value=store) as factory:
             await self.lift._restore_position()
-        factory.assert_called_once_with(None, 1, "linak_test.fake.position", atomic_writes=True)
+        factory.assert_called_once_with(None, 1, "linak_ble_remote.fake.position", atomic_writes=True)
         attrs = self.lift._attr_extra_state_attributes
         self.assertEqual(attrs["last_known_position"], 35)
         self.assertEqual(attrs["last_known_limit"], "between")

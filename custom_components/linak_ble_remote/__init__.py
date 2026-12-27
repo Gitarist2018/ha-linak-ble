@@ -1,7 +1,7 @@
 """LINAK BLE TV lift and diagnostics."""
 from types import SimpleNamespace
 
-DOMAIN = "linak_test"
+DOMAIN = "linak_ble_remote"
 PLATFORMS = ["button", "cover", "sensor"]
 DEFAULT_LIFT_NAME = "TV-Lift"
 LEGACY_LIFT_NAME = "Männertraum"

@@ -1,0 +1,42 @@
+# LINAK BLE Remote Control for Home Assistant
+
+[German documentation](README.md) · [ESPHome firmware](firmware/README.md)
+
+An independent community integration for compatible LINAK BLE2LIN television lifts.
+It mirrors a two-button remote: open, close, and (where supported by the controller)
+press the same direction again to stop. The original controller determines the
+movement and physical limits. No modification of the lift is required for a
+compatible installation.
+
+## Features
+- Direct button control, optional monitored test modes and diagnostic reads.
+- Position reporting and restoration of the last measured stationary position.
+- Device triggers for confirmed full open and close trips.
+- Compatible ESPHome Bluetooth proxy connectivity, with optional per-peer MTU
+  optimisation using custom firmware.
+- Configurable connection hold, polling interval and endpoint raw values.
+
+## Quick start
+1. Add this repository to HACS as a custom Integration repository and install.
+2. Restart Home Assistant and add **LINAK BLE Fernbedienung** in Devices & Services.
+3. Choose the visible BLE2LIN receiver and Bluetooth adapter and name the lift.
+4. Use the diagnostic button **LINAK Position authentifiziert lesen** to read
+   each fully stationary endpoint. Enter the raw values in the options.
+5. Choose direct button control for compatible two-button controllers and verify
+   behaviour with a clear travel path and an independent local stop option.
+
+The standard ESPHome proxy is supported without firmware changes. The optional
+MTU optimisation is documented separately and is not required for setup.
+
+**Existing 1.x installations:** release 2.0 changes the integration domain from
+`linak_test` to `linak_ble_remote`. Follow the [migration guide](docs/migration-2.0.md)
+before restarting after an update. The firmware repository URL remains unchanged.
+
+## Limitations
+Additional models and proxy combinations require real-world validation.
+The position may be stale if the device is unreachable or is operated externally.
+Full-trip triggers require observed motion and confirmed endpoints; they are not
+safety features. Bluetooth is not an emergency stop control.
+
+This is not an official LINAK or Modline product. Brand names and logos belong
+to their respective owners.

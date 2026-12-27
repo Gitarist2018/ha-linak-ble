@@ -31,8 +31,8 @@ modules = {
     "homeassistant.helpers": NS(selector=NS(SelectSelector=lambda data: data, NumberSelector=lambda data: data)),
 }
 with patch.dict(sys.modules, modules):
-    from custom_components.linak_test.config_flow import LiftOptions, LinakFlow, vol
-from custom_components.linak_test import selected_route, lift_name, lift_object_id
+    from custom_components.linak_ble_remote.config_flow import LiftOptions, LinakFlow, vol
+from custom_components.linak_ble_remote import selected_route, lift_name, lift_object_id
 
 
 class OptionsTests(unittest.IsolatedAsyncioTestCase):
