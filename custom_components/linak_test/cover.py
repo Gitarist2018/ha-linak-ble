@@ -9,9 +9,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from . import lift_name, lift_object_id, selected_route
+from . import DOMAIN, lift_name, lift_object_id, selected_route
 from .motor import (DECREASE, INCREASE, LiftError, STOP, confirm_stillness,
                     connection, endpoint, move, sample, send)
+from .travel import EVENT_TRAVEL, TRAVEL_TYPES, FullTravel
 
 PARALLEL_UPDATES = 0
 STANDALONE_CONNECT_SECONDS = 2.0
@@ -21,6 +22,7 @@ PREPARE_SECONDS = 12.0
 CONNECTION_RETRIES = 2
 DIRECT_HOLD_SECONDS = 45.0
 DIRECT_READ_INTERVAL = 1.5
+DIRECT_TRAVEL_MAX_GAP = 3.5
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -43,6 +45,10 @@ class Lift(CoverEntity):
         self._attr_name = lift_name(entry)
         self.entity_id = f"cover.{lift_object_id(entry)}"
         self._attr_unique_id = entry.entry_id + "_lift"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, entry.entry_id)},
+            "name": lift_name(entry), "manufacturer": "LINAK", "model": "BLE2LIN",
+        }
         self.options = entry.options
         self.route = selected_route(entry)
         self.mode = self.options.get("mode", "read")
@@ -69,6 +75,9 @@ class Lift(CoverEntity):
         self._direct_timer = None
         self._direct_reading = False
         self._direct_pending = False
+        self._travel = None
+        self._travel_sample = None
+        self._travel_at = None
         self.last_known = {}
         self.last_known_restored = False
         self._position_store = None
@@ -104,6 +113,7 @@ class Lift(CoverEntity):
 
     async def shutdown(self):
         self.removing = True
+        self._clear_travel()
         self.abort.set()
         if self._initial_task is not None and not self._initial_task.done():
             self._initial_task.cancel()
@@ -133,6 +143,7 @@ class Lift(CoverEntity):
         return held
 
     async def release_session(self):
+        self._clear_travel()
         held = self._take_session()
         if held is not None:
             await held[1].aclose()
@@ -210,7 +221,8 @@ class Lift(CoverEntity):
                     self.set_phase("direct_priming")
                     started = loop.time()
                     async with asyncio.timeout_at(deadline):
-                        await sample(client)
+                        value, speed = await sample(client)
+                    self._travel_sample = (value, speed, loop.time())
                     self._event(f"direct link verified · {round((loop.time() - started) * 1000)} ms")
             yield client
             seconds = self._hold_seconds()
@@ -345,6 +357,7 @@ class Lift(CoverEntity):
         self._publish()
 
     async def diagnostic_read(self):
+        self._clear_travel()
         # The diagnostic session already owns the adapter lock.
         if self.removing:
             raise LiftError("Integration wird entladen.")
@@ -400,6 +413,27 @@ class Lift(CoverEntity):
             return
         await self._run(action)
 
+    def _clear_travel(self):
+        self._travel = None
+        self._travel_sample = None
+        self._travel_at = None
+
+    def _emit_travel(self, destination):
+        """Report exactly once, only after the cover state has been published."""
+        if self.removing or not self.hass:
+            return
+        try:
+            from homeassistant.helpers import device_registry as dr
+            device = dr.async_get(self.hass).async_get_device(
+                identifiers={(DOMAIN, self.entry.entry_id)})
+            if device is not None:
+                self.hass.bus.async_fire(EVENT_TRAVEL, {
+                    "device_id": device.id, "type": TRAVEL_TYPES[destination],
+                    "entity_id": self.entity_id, "position": 100 if destination == "open" else 0,
+                })
+        except Exception:
+            _LOGGER.exception("LINAK Fahrtabschluss konnte nicht gemeldet werden")
+
     def _schedule_direct_read(self, held):
         if self._held is held and not self.removing and not self._direct_pending:
             if self._direct_timer is not None:
@@ -425,6 +459,7 @@ class Lift(CoverEntity):
         self._direct_reading = True
         self.idle.clear()
         retry = False
+        completed = None
         try:
             self.set_phase("direct_reading")
             client = held[0]
@@ -438,10 +473,23 @@ class Lift(CoverEntity):
                 if endpoint(value, self.options, strict=False) == "out_of_range":
                     direction = None
             self._record(value, direction, speed=speed)
+            now = asyncio.get_running_loop().time()
+            self._travel_sample = (value, speed, now)
+            if self._travel is not None:
+                if now - self._travel_at > DIRECT_TRAVEL_MAX_GAP or self._direct_pending:
+                    self._travel = None
+                elif self._travel.observe(value, speed):
+                    completed = self._travel.target
+                    self._travel = None
+                elif not self._travel.valid:
+                    self._travel = None
+                self._travel_at = now
             retry = True
         except asyncio.CancelledError:
+            self._clear_travel()
             raise
         except Exception as exc:
+            self._clear_travel()
             self._event(f"direct read failed: {type(exc).__name__}")
             self._record(None)
             if not held[0].is_connected:
@@ -457,6 +505,8 @@ class Lift(CoverEntity):
             self._direct_reading = False
             self.idle.set()
             self.set_phase("standby" if self._held is not None else "idle")
+            if completed is not None:
+                self._emit_travel(completed)
             if retry:
                 self._schedule_direct_read(held)
 
@@ -464,6 +514,8 @@ class Lift(CoverEntity):
         runtime = self.entry.runtime_data
         clock = asyncio.get_running_loop().time
         received = clock()
+        # Every further direction request invalidates an uncompleted trip.
+        self._travel = None
         deadline = received + DIRECT_START_SECONDS
         self._event(f"direct {action} received ({self.phase})")
         if self.removing or self._direct_pending or (runtime.busy and not self._direct_reading):
@@ -505,7 +557,15 @@ class Lift(CoverEntity):
                             return
                         if clock() < deadline:
                             attempted = True
+                            # No extra GATT traffic: use the fresh priming read or
+                            # latest sample on this still-held authenticated link.
+                            start, self._travel_sample = self._travel_sample, None
+                            trip = None
+                            if start is not None and clock() - start[2] <= DIRECT_TRAVEL_MAX_GAP:
+                                trip = FullTravel(start[0], start[1], action, self.options, endpoint)
                             await send(client, command)
+                            self._travel = trip if trip is not None and trip.valid else None
+                            self._travel_at = clock()
                             self.set_phase("direct_sent")
                         else:
                             expired = True
@@ -513,14 +573,19 @@ class Lift(CoverEntity):
                         expired = True
                     if expired:
                         self.set_phase("direct_prepared")
+                if self._held is None:
+                    self._clear_travel()
                 if expired:
+                    self._clear_travel()
                     raise HomeAssistantError(
                         "LINAK: Startfrist abgelaufen. Kein Impuls gesendet. "
                         "Für eine Fahrt erneut bewusst drücken.")
             except asyncio.CancelledError:
+                self._clear_travel()
                 self._record(None)
                 raise
             except Exception as exc:
+                self._clear_travel()
                 self._event(f"direct command failed: {type(exc).__name__}")
                 if not expired:
                     self._record(None)
@@ -545,6 +610,7 @@ class Lift(CoverEntity):
 
     async def async_stop_cover(self, **kwargs):
         if self.mode == "direct":
+            self._travel = None
             raise HomeAssistantError("Direkte Tastensteuerung: dieselbe Richtung erneut drücken.")
         self._event(f"stop received ({self.phase})")
         if self.operation in ("open", "closed"):
@@ -592,6 +658,7 @@ class Lift(CoverEntity):
         prepare = driving and self.mode == "drive" and self.options.get("keep_alive", 0) > 0
         connect_until = received + PREPARE_SECONDS if prepare else deadline
         expired = False
+        completed = None
         stop_deadline = (asyncio.get_running_loop().time() + STANDALONE_CONNECT_SECONDS
                          if action == "stop" else None)
         try:
@@ -612,7 +679,7 @@ class Lift(CoverEntity):
                         self.set_phase("prepared")
                 elif driving:
                     self.set_phase("checking_position")
-                    await move(client, self.options, action == "open",
+                    completed = await move(client, self.options, action == "open",
                                self.abort, self._record, deadline,
                                stop_time=lambda: self.stop_requested,
                                enabled=lambda: not self.removing,
@@ -631,9 +698,11 @@ class Lift(CoverEntity):
                             value, speed = await sample(client)
                     self._record(value, speed=speed)
         except asyncio.CancelledError:
+            completed = None
             self._record(None)
             raise
         except Exception as exc:
+            completed = None
             if expired:
                 self._event(f"expired before send: {type(exc).__name__}")
                 self._record(None)
@@ -669,3 +738,5 @@ class Lift(CoverEntity):
             self.operation = None
             self.idle.set()
             self.set_phase("standby" if self._held is not None else "idle")
+            if completed is not None and not self.abort.is_set():
+                self._emit_travel(completed)

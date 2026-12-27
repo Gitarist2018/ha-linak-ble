@@ -110,5 +110,11 @@
         }
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "full_open_completed": "Full opening travel completed",
+      "full_close_completed": "Full closing travel completed"
+    }
   }
 }

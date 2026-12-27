@@ -10,6 +10,7 @@ from bleak_retry_connector import establish_connection
 from .pairing import POSITION
 from .probe import selected_device
 from .watch import SERVICE
+from .travel import FullTravel
 
 COMMAND = "99fa0002" + SERVICE[8:]
 INCREASE = bytes.fromhex("4700")
@@ -261,6 +262,7 @@ async def move(client, options, opening, abort, update, expires, *,
     destination = "open" if opening else "closed"
     if endpoint(value, options) == destination:
         return
+    trip = FullTravel(value, speed2, destination, options, endpoint)
     sign = 1 if options.get("opened", 40) > options.get("closed", 2670) else -1
     if not opening:
         sign = -sign
@@ -294,6 +296,7 @@ async def move(client, options, opening, abort, update, expires, *,
                     started = clock()
                     value, speed = await sample(client, options)
                     finished = clock()
+                    trip.observe(value, speed)
                     recent = ((value, speed, started, finished)
                               if (value - last) * sign > 0 and speed * sign > 0 else None)
                     if (value - last) * sign < 0:
@@ -354,6 +357,10 @@ async def move(client, options, opening, abort, update, expires, *,
         raise LiftError("Keine Positionsänderung erkannt.")
     if mode == "drive" and not abort.is_set() and endpoint(final, options) != destination:
         raise LiftError("Endlage nicht erreicht. Keine automatische Fortsetzung.")
+    if mode == "drive" and settled and not abort.is_set() and endpoint(final, options) == destination:
+        trip.observe(final, 0)
+        if trip.valid and trip.complete:
+            return destination
 
 
 async def confirm_stillness(client):
@@ -372,3 +379,4 @@ async def confirm_stillness(client):
             f"Rohwerte {first} → {second}, Bewegungswerte {speed} → {speed2}."
         )
     return second
+

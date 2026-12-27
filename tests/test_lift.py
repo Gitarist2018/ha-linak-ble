@@ -1186,6 +1186,165 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.enable_hold()
         self.client.read_gatt_char.return_value = struct.pack("<Hh", 2670, 0)
 
+    async def observe_direct(self, *samples):
+        """Feed samples through the real direct-mode background reader."""
+        self.inputs(*samples)
+        for _ in samples:
+            await self.lift._direct_read(self.lift._held)
+
+    async def test_full_travel_direct_both_directions_only_once(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1900, -20), self.moving(100, -20), 40)
+        self.lift._emit_travel.assert_not_called()
+        await self.observe_direct(40, 40)
+        self.lift._emit_travel.assert_called_once_with("open")
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
+        self.lift._emit_travel.reset_mock()
+        await self.lift.async_close_cover()
+        await self.observe_direct(self.moving(600, 20), self.moving(2500, 20), 2670, 2670)
+        self.lift._emit_travel.assert_called_once_with("closed")
+        self.assertEqual(self.writes(), ["4600", "4700"])
+        self.assertEqual(self.client.read_gatt_char.await_count, 10)
+
+    async def test_full_travel_direct_stop_then_resume(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1600, -20))
+        await self.lift.async_open_cover()  # stop pulse
+        await self.observe_direct(1600)
+        await self.lift.async_open_cover()  # restart from intermediate position
+        await self.observe_direct(self.moving(800, -20), 40, 40, 40)
+        self.lift._emit_travel.assert_not_called()
+        self.assertEqual(self.writes(), ["4600", "4600", "4600"])
+        await self.lift.async_close_cover()
+        await self.observe_direct(self.moving(1800, 20), 2670, 2670)
+        self.lift._emit_travel.assert_called_once_with("closed")
+
+    async def test_full_travel_direct_observed_external_stop(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1800, -20), 1700,
+                                  self.moving(800, -20), 40, 40)
+        self.lift._emit_travel.assert_not_called()
+
+    async def test_full_travel_direct_reversal_no_event(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1900, -20), self.moving(2000, 20),
+                                  self.moving(800, -20), 40, 40)
+        self.lift._emit_travel.assert_not_called()
+
+    async def test_full_travel_direct_second_command_without_sample_no_event(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.lift.async_open_cover()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(800, -20), 40, 40)
+        self.lift._emit_travel.assert_not_called()
+
+    async def test_full_travel_direct_read_failure_or_gap_no_event(self):
+        for fault in (True, False):
+            self.enable_direct()
+            self.lift._emit_travel = Mock()
+            self.inputs(2670)
+            await self.lift.async_open_cover()
+            await self.observe_direct(self.moving(1900, -20))
+            if fault:
+                await self.observe_direct(TimeoutError())
+            else:
+                self.lift._travel_at -= cover.DIRECT_TRAVEL_MAX_GAP + 1
+            await self.observe_direct(self.moving(500, -20), 40, 40)
+            self.lift._emit_travel.assert_not_called()
+            await self.lift.release_session()
+
+    async def test_full_travel_direct_no_start_or_motion_proof(self):
+        for start in (1200, 2670):
+            self.enable_direct()
+            self.lift._emit_travel = Mock()
+            self.inputs(start)
+            await self.lift.async_open_cover()
+            await self.observe_direct(40, 40)
+            self.lift._emit_travel.assert_not_called()
+            await self.lift.release_session()
+
+    async def test_full_travel_no_late_external_start_after_stationary_samples(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(2670, 2670, self.moving(800, -20), 40, 40)
+        self.lift._emit_travel.assert_not_called()
+
+    async def test_full_travel_device_event_and_trigger_filter(self):
+        import importlib
+        registry = Mock()
+        registry.async_get_device.return_value = NS(id="lift-id")
+        registry.async_get.side_effect = lambda device_id: NS(
+            identifiers={("linak_test", "fake")} if device_id == "lift-id" else {("else", "id")})
+        dr = NS(async_get=Mock(return_value=registry))
+        event = NS(TRIGGER_SCHEMA=Mock(side_effect=lambda config: config),
+                   CONF_EVENT_TYPE="event_type", CONF_EVENT_DATA="event_data",
+                   async_attach_trigger=AsyncMock(return_value="detach"))
+        mods = {
+            "voluptuous": NS(Required=lambda val: val, In=lambda val: val),
+            "homeassistant.helpers": NS(device_registry=dr),
+            "homeassistant.components.device_automation": NS(
+                DEVICE_TRIGGER_BASE_SCHEMA=NS(extend=lambda val: val)),
+            "homeassistant.components.homeassistant.triggers": NS(event=event),
+            "homeassistant.const": NS(CONF_DEVICE_ID="device_id", CONF_DOMAIN="domain",
+                                      CONF_PLATFORM="platform", CONF_TYPE="type"),
+        }
+        with patch.dict(sys.modules, mods):
+            self.lift.hass = NS(bus=NS(async_fire=Mock()))
+            self.lift._emit_travel("open")
+            self.lift.hass.bus.async_fire.assert_called_once_with(
+                "linak_test_full_travel", {"device_id": "lift-id",
+                "type": "full_open_completed", "entity_id": "cover.maennertraum", "position": 100})
+            # Reuse the module objects loaded under the simulated HA imports.
+            with patch.dict(sys.modules, {"custom_components.linak_test.travel":
+                                          NS(EVENT_TRAVEL="linak_test_full_travel",
+                                             TRAVEL_TYPES={"open": "full_open_completed",
+                                                           "closed": "full_close_completed"})}):
+                trigger = importlib.import_module("custom_components.linak_test.device_trigger")
+                choices = await trigger.async_get_triggers(self.lift.hass, "lift-id")
+                self.assertEqual(len(choices), 2)
+                self.assertEqual(await trigger.async_get_triggers(self.lift.hass, "other"), [])
+                self.assertEqual(await trigger.async_attach_trigger(
+                    self.lift.hass, choices[0], "action", "info"), "detach")
+                self.assertEqual(event.async_attach_trigger.await_args.args[1]["event_data"],
+                                 {"device_id": "lift-id", "type": "full_open_completed"})
+                self.assertEqual(event.async_attach_trigger.await_args.kwargs,
+                                 {"platform_type": "device"})
+        self.lift.hass = None
+
+    async def test_full_travel_direct_stale_stationary_sample_no_event(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_close_cover()
+        await self.observe_direct(2670)
+        value, speed, stamp = self.lift._travel_sample
+        self.lift._travel_sample = (value, speed, stamp - 10)
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(800, -20), 40, 40)
+        self.lift._emit_travel.assert_not_called()
+
+    async def test_full_travel_monitored_drive(self):
+        self.lift._emit_travel = Mock()
+        self.inputs(2670, 2670, self.moving(1600, -20),
+                    self.moving(100, -20), 40, 40, 40, 40)
+        await self.lift.async_open_cover()
+        self.lift._emit_travel.assert_called_once_with("open")
+        self.assertEqual(self.writes(), ["4600"])
+
+    async def test_full_travel_device_identity(self):
+        self.assertEqual(self.lift._attr_device_info["identifiers"], {("linak_test", "fake")})
+        self.assertEqual(self.lift.entity_id, "cover.maennertraum")
+
     async def test_direct_requests_uncached_services(self):
         self.enable_direct()
         await self.lift.async_open_cover()
@@ -1614,3 +1773,4 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(entity.extra_state_attributes["restored"])
         self.assertTrue(entity.extra_state_attributes["current_confirmed"])
         self.assertFalse(self.writes())
+

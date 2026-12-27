@@ -110,5 +110,11 @@
         }
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "full_open_completed": "Vollständige Öffnungsfahrt abgeschlossen",
+      "full_close_completed": "Vollständige Schließfahrt abgeschlossen"
+    }
   }
 }

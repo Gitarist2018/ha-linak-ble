@@ -1,6 +1,31 @@
-# LINAK BLE Fernbedienung · 1.4.18
+# LINAK BLE Fernbedienung · 1.4.19
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
+
+## Änderungen in 1.4.19
+
+**Geräteauslöser für vollständige Fahrten – ohne zusätzliche Entitäten.** In Home Assistant
+unter Automation → Auslöser → Gerät den LINAK-Lift auswählen:
+
+- **Vollständige Öffnungsfahrt abgeschlossen** (von 0 % auf 100 %).
+- **Vollständige Schließfahrt abgeschlossen** (von 100 % auf 0 %).
+
+Die Fahrt muss über Home Assistant gestartet werden. Eine bestätigte Ausgangsendlage,
+Bewegung in der angeforderten Richtung und zwei stationäre Messungen in der
+gegenüberliegenden konfigurierten Endlage sind erforderlich. Ein weiterer Fahrbefehl
+im Direktmodus, gemessener Zwischenstillstand, Rückbewegung, Positionsfehler oder
+zu lange Messlücke verwirft die laufende Fahrt. Ein erneuter Start aus der
+Zwischenposition löst nichts aus; auch nach einem Neustart wird keine Fahrt
+aus einer gespeicherten Position abgeleitet. Die Auslöser arbeiten im Direktmodus
+und bei der aktiv überwachten Fahrt, nicht in den reinen Diagnose-/Richtungstestmodi.
+
+Im Direktmodus werden ausschließlich die vorhandenen Positionsabfragen verwendet.
+Wurde die Endlage bei einer gehaltenen Verbindung nicht kürzlich gemessen, oder
+endet der Bluetooth-Nachlauf vor beiden Endmessungen, bleibt der Auslöser aus.
+Sehr kurze Unterbrechungen durch die physische Fernbedienung zwischen Bluetooth-
+Messungen sind nicht sicher erkennbar. Die Geräteauslöser sind keine
+Sicherheitsfunktion. Die Fahrbefehle, Leseintervalle, Entitäts-IDs und Firmware bleiben
+unverändert.
 
 ## Änderungen in 1.4.18
 
@@ -267,3 +292,4 @@ Das Ergebnis bleibt als Home-Assistant-Benachrichtigung bis zum Verwerfen oder n
 ## Entwicklung
 
 `python -m unittest discover -s tests -v` führt die isolierten Tests mit simulierten Bluetooth-Daten aus. Ein Test mit echter Hardware und laufendem Home Assistant steht für Version 1.4.10 aus.
+

@@ -1,10 +1,11 @@
 {
   "domain":"linak_test",
   "name":"LINAK BLE Fernbedienung",
-  "version":"1.4.18",
+  "version":"1.4.19",
   "config_flow":true,
   "dependencies":["bluetooth","persistent_notification"],
   "documentation":"https://github.com/Gitarist2018/ha-linak-ble",
   "iot_class":"local_polling",
   "codeowners":[]
 }
+
