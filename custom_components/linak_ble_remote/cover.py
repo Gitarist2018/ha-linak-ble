@@ -290,7 +290,8 @@ class Lift(CoverEntity):
         self._publish()
 
     def _position_percent(self, value, state):
-        if state == "between":
+        if state in ("between", "moving") and value is not None:
+            # Report measured progress, but reserve 0/100 for stationary end positions.
             opened = self.options.get("opened", 40)
             closed = self.options.get("closed", 2670)
             percent = round(100 * (value - closed) / (opened - closed))

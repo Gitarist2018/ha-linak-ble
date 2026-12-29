@@ -1192,6 +1192,57 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         for _ in samples:
             await self.lift._direct_read(self.lift._held)
 
+    async def test_direct_publishes_measured_percent_during_both_directions(self):
+        self.enable_direct()
+        await self.lift._restore_position()
+        self.lift._record(2670, speed=0)
+        self.lift._emit_travel = Mock()
+        publications = []
+        self.lift.hass = Mock()
+        self.lift.async_write_ha_state = Mock(side_effect=lambda: publications.append((
+            self.lift._attr_extra_state_attributes.get("raw_position"),
+            self.lift._attr_current_cover_position,
+            self.lift._attr_is_opening, self.lift._attr_is_closing)))
+        for action, start, end, samples, percentages, direction in (
+            (self.lift.async_open_cover, 2670, 40, (1900, 1355, 810), (29, 50, 71), "open"),
+            (self.lift.async_close_cover, 40, 2670, (810, 1355, 1900), (71, 50, 29), "closed"),
+        ):
+            previous = dict(self.lift.last_known)
+            saves = self.lift._position_store.async_delay_save.call_count
+            self.lift._emit_travel.reset_mock()
+            await action()
+            reads = self.client.read_gatt_char.await_count
+            for raw, percent in zip(samples, percentages):
+                await self.observe_direct(self.moving(raw, -20 if direction == "open" else 20))
+                self.assertEqual(self.lift._attr_current_cover_position, percent)
+                self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "moving")
+                self.assertIn((raw, percent, direction == "open", direction == "closed"), publications)
+                self.assertEqual(self.lift.last_known, previous)
+                self.assertEqual(self.lift.last_known["last_known_raw"], start)
+                self.assertEqual(self.lift._position_store.async_delay_save.call_count, saves)
+                self.lift._emit_travel.assert_not_called()
+            self.assertEqual(self.client.read_gatt_char.await_count - reads, len(samples))
+            await self.observe_direct(end, end)
+            self.lift._emit_travel.assert_called_once_with(direction)
+            self.assertEqual(self.lift._attr_current_cover_position, 100 if direction == "open" else 0)
+        self.assertEqual(self.writes(), ["4600", "4700"])
+
+    async def test_moving_percent_reserves_endpoints_and_validates_calibration(self):
+        for opened, closed in [(40, 2670), (2670, 40)]:
+            self.lift.options.update(opened=opened, closed=closed)
+            for raw, expected in [(opened, 99), (1355, 50), (closed, 1)]:
+                self.lift._record(raw, "open", speed=20)
+                self.assertEqual(self.lift._attr_current_cover_position, expected)
+                self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "moving")
+                self.assertIsNone(self.lift._attr_is_closed)
+            self.lift._record(3000, speed=20)
+            self.assertIsNone(self.lift._attr_current_cover_position)
+            self.assertEqual(self.lift._attr_extra_state_attributes["limit"], "out_of_range")
+            self.lift._record(None)
+            self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertEqual(self.lift.last_known, {})
+        self.assertFalse(self.writes())
+
     async def test_full_travel_direct_both_directions_only_once(self):
         self.enable_direct()
         self.lift._emit_travel = Mock()
@@ -1917,7 +1968,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.lift._attr_is_opening)
         self.assertFalse(self.lift._attr_extra_state_attributes["position_restored"])
         self.assertTrue(self.lift.last_known_restored)
-        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertEqual(self.lift._attr_current_cover_position, 44)
         self.lift._record(None, preserve_restored=True)
         self.assertIsNone(self.lift._attr_current_cover_position)
         store.async_delay_save.assert_not_called()

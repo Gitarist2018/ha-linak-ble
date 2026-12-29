@@ -53,6 +53,11 @@ or a command invalidating the position clears this fallback. The stored position
 is not live evidence and never establishes a full trip. For automations requiring
 confirmed endpoints, use the position sensor and its `current_confirmed` attribute.
 
+During motion, each valid measured raw position is also published as cover
+percentage (1–99%, reserving 0% and 100% for stationary endpoints). No extra
+Bluetooth reads are needed; control, full-trip detection and persistent rest
+position are unchanged.
+
 ## Limitations
 Additional models and proxy combinations require real-world validation.
 The position may be stale if the device is unreachable or is operated externally.

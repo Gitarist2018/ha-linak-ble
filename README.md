@@ -1,4 +1,4 @@
-# LINAK BLE Fernbedienung · 2.0.3
+# LINAK BLE Fernbedienung · 2.0.4
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
 
@@ -15,6 +15,11 @@ Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuer
 Unabhängige Community-Integration; keine offizielle Modline- oder LINAK-Software. Die Kompatibilität ist am jeweiligen Lift zu prüfen. Bluetooth ist kein Not-Aus.
 
 **Wichtig für Bestandsinstallationen:** Version 2.0 verwendet die Domain `linak_ble_remote` statt `linak_test`. Vor dem Neustart nach einem Update die [Migrationsanleitung](docs/migration-2.0.md) beachten. Die Firmware-URL bleibt unverändert.
+
+## Änderungen in 2.0.4
+
+- Während Öffnungs- und Schließfahrten wird aus jedem gültigen gemessenen Rohwert auch die aktuelle Cover-Position in Prozent berechnet. Bewegungswerte liegen zwischen 1 und 99 %; 0 und 100 % bleiben bestätigten Ruhe-Endlagen vorbehalten. Ungültige oder fehlende Messwerte liefern weiterhin keine aktuelle Prozentposition.
+- Keine zusätzlichen Bluetooth-Abfragen. Motorsteuerung, Fahrtauslöser, persistente Ruheposition und Neustart-Wiederherstellung bleiben unverändert.
 
 ## Änderungen in 2.0.3
 
