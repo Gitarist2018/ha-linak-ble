@@ -58,6 +58,11 @@ percentage (1–99%, reserving 0% and 100% for stationary endpoints). No extra
 Bluetooth reads are needed; control, full-trip detection and persistent rest
 position are unchanged.
 
+When the same direction is pressed again during freshly measured motion on the
+held link, the last measured percentage stays visible until the next read, marked
+`position_pending: true` with its original timestamp. It is not proof of stopping.
+Failed reads/writes or an ended session invalidate the display as before.
+
 ## Limitations
 Additional models and proxy combinations require real-world validation.
 The position may be stale if the device is unreachable or is operated externally.

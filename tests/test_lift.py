@@ -1359,6 +1359,77 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         await self.observe_direct(self.moving(1800, 20), 2670, 2670)
         self.lift._emit_travel.assert_called_once_with("closed")
 
+    async def test_direct_stop_retains_fresh_display_until_measured_stillness(self):
+        self.enable_direct()
+        self.lift._emit_travel = Mock()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1355, -20))
+        measured_at = self.lift._attr_extra_state_attributes["measured_at"]
+        self.assertEqual(self.lift._attr_current_cover_position, 50)
+        reads = self.client.read_gatt_char.await_count
+        await self.lift.async_open_cover()
+        self.assertEqual(self.lift._attr_current_cover_position, 50)
+        self.assertTrue(self.lift._attr_is_opening)
+        self.assertTrue(self.lift._attr_extra_state_attributes["position_pending"])
+        self.assertEqual(self.lift._attr_extra_state_attributes["measured_at"], measured_at)
+        self.assertIsNone(self.lift._attr_is_closed)
+        self.assertIsNone(self.lift._travel_sample)
+        self.assertIsNone(self.lift._travel)
+        self.assertEqual(self.client.read_gatt_char.await_count, reads)
+        await self.observe_direct(1300, 1300)
+        self.assertFalse(self.lift._attr_extra_state_attributes["position_pending"])
+        self.assertEqual(self.lift._attr_current_cover_position, 52)
+        self.assertFalse(self.lift._attr_is_opening)
+        self.lift._emit_travel.assert_not_called()
+        self.assertEqual(self.writes(), ["4600", "4600"])
+
+    async def test_direct_stop_pending_display_clears_on_failure(self):
+        self.enable_direct()
+        await self.lift.async_close_cover()
+        await self.observe_direct(self.moving(1355, 20))
+        await self.lift.async_close_cover()
+        self.assertTrue(self.lift._attr_extra_state_attributes["position_pending"])
+        await self.observe_direct(TimeoutError())
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertFalse(self.lift._attr_extra_state_attributes["position_pending"])
+        self.assertEqual(self.writes(), ["4700", "4700"])
+
+    async def test_direct_stop_pending_display_clears_on_failed_write(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1355, -20))
+        self.client.write_gatt_char.side_effect = TimeoutError()
+        with self.assertRaises(HAError):
+            await self.lift.async_open_cover()
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertFalse(self.lift._attr_extra_state_attributes["position_pending"])
+        self.assertEqual(self.writes(), ["4600", "4600"])
+
+    async def test_direct_stop_pending_display_clears_on_session_expiry(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1355, -20))
+        await self.lift.async_open_cover()
+        self.assertTrue(self.lift._attr_extra_state_attributes["position_pending"])
+        await self.lift._expire(self.lift._held)
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertFalse(self.lift._attr_extra_state_attributes["position_pending"])
+
+    async def test_direct_reversal_or_stale_sample_does_not_hold_display(self):
+        self.enable_direct()
+        await self.lift.async_open_cover()
+        await self.observe_direct(self.moving(1355, -20))
+        await self.lift.async_close_cover()
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertFalse(self.lift._attr_extra_state_attributes["position_pending"])
+        await self.observe_direct(self.moving(1500, 20))
+        raw, speed, stamp = self.lift._travel_sample
+        self.lift._travel_sample = (raw, speed, stamp - cover.DIRECT_TRAVEL_MAX_GAP - 1)
+        await self.lift.async_close_cover()
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertFalse(self.lift._attr_extra_state_attributes["position_pending"])
+        self.assertEqual(self.writes(), ["4600", "4700", "4700"])
+
     async def test_full_travel_direct_observed_external_stop(self):
         self.enable_direct()
         self.lift._emit_travel = Mock()

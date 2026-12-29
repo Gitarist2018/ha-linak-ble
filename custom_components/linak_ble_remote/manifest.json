@@ -1,7 +1,7 @@
 {
   "domain":"linak_ble_remote",
   "name":"LINAK BLE Fernbedienung",
-  "version":"2.0.4",
+  "version":"2.0.5",
   "config_flow":true,
   "dependencies":["bluetooth","persistent_notification"],
   "documentation":"https://github.com/Gitarist2018/ha-linak-ble",

@@ -90,6 +90,7 @@ class Lift(CoverEntity):
         self.last_known = {}
         self.last_known_restored = False
         self._position_restored = False
+        self._position_pending = False
         self._position_store = None
         self._stored_raw = None
         self._fresh_position = False
@@ -258,6 +259,7 @@ class Lift(CoverEntity):
             **self.last_known,
             "last_known_restored": self.last_known_restored,
             "position_restored": self._position_restored,
+            "position_pending": self._position_pending,
             "phase": self.phase,
             "session_held": self._held is not None,
             "ready": (not self.removing and not self.entry.runtime_data.busy
@@ -354,6 +356,7 @@ class Lift(CoverEntity):
             self._publish()
             return
         self._position_restored = False
+        self._position_pending = False
         state = endpoint(value, self.options, strict=False) if value is not None else "unknown"
         if speed and state != "out_of_range":
             state = "moving"
@@ -437,6 +440,8 @@ class Lift(CoverEntity):
         await self._run(action)
 
     def _clear_travel(self):
+        if self._position_pending:
+            self._record(None)
         self._direct_read_failures = 0
         self._direct_settled = False
         self._direct_target = None
@@ -603,6 +608,18 @@ class Lift(CoverEntity):
             if retry:
                 self._schedule_direct_read(held, delay)
 
+    def _can_hold_stop_display(self, action, client, previous_session, now):
+        """Keep a fresh moving display only until the next stop-command sample."""
+        sample = self._travel_sample
+        return (previous_session is not None and previous_session[0] is client
+                and now < previous_session[2] and self._hold_seconds() > 0
+                and self._direct_target == action and sample is not None and sample[1]
+                and now - sample[2] <= DIRECT_TRAVEL_MAX_GAP
+                and self._attr_extra_state_attributes.get("raw_position") == sample[0]
+                and self._attr_extra_state_attributes.get("limit") == "moving"
+                and self._attr_current_cover_position is not None
+                and (self._attr_is_opening if action == "open" else self._attr_is_closing))
+
     async def _direct_command(self, action):
         runtime = self.entry.runtime_data
         clock = asyncio.get_running_loop().time
@@ -638,6 +655,7 @@ class Lift(CoverEntity):
             self._report_stop(None)
             expired = False
             attempted = False
+            previous_session = self._held
             try:
                 async with self._session(action, received + PREPARE_SECONDS) as client:
                     if self.removing or self.abort.is_set():
@@ -664,9 +682,16 @@ class Lift(CoverEntity):
                         increasing_opens = self.options.get("opened", 40) > self.options.get("closed", 2670)
                         command = INCREASE if (action == "open") == increasing_opens else DECREASE
                         self.set_phase("direct_sending")
-                        # Invalidate the current position before the one allowed write.
-                        self._record(None)
+                        # Only a fresh, same-direction moving display may bridge the stop pulse.
+                        # This is not a new sample or evidence of stillness; preserve its timestamp.
+                        if self._can_hold_stop_display(action, client, previous_session, clock()):
+                            self._position_pending = True
+                            self._publish()
+                        else:
+                            self._record(None)
                         if self.removing or self.abort.is_set():
+                            if self._position_pending:
+                                self._record(None)
                             return
                         if clock() < deadline:
                             attempted = True
