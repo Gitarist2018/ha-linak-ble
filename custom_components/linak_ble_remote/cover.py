@@ -89,6 +89,7 @@ class Lift(CoverEntity):
         self._travel_at = None
         self.last_known = {}
         self.last_known_restored = False
+        self._position_restored = False
         self._position_store = None
         self._stored_raw = None
         self._fresh_position = False
@@ -256,6 +257,7 @@ class Lift(CoverEntity):
             **self._attr_extra_state_attributes,
             **self.last_known,
             "last_known_restored": self.last_known_restored,
+            "position_restored": self._position_restored,
             "phase": self.phase,
             "session_held": self._held is not None,
             "ready": (not self.removing and not self.entry.runtime_data.busy
@@ -296,7 +298,7 @@ class Lift(CoverEntity):
         return {"open": 100, "closed": 0}.get(state)
 
     async def _restore_position(self):
-        # Store only per-entry position data, and never restore a live state.
+        # Restore the display only; never use stored data as a live sample.
         self._position_store = Store(
             self.hass, 1, f"linak_ble_remote.{self.entry.entry_id}.position", atomic_writes=True)
         try:
@@ -317,8 +319,11 @@ class Lift(CoverEntity):
                 "last_known_at": stamp,
             }
             self.last_known_restored = True
+            self._position_restored = True
+            self._attr_is_closed = state == "closed"
+            self._attr_current_cover_position = percent
             self._attr_extra_state_attributes.update(
-                self.last_known, last_known_restored=True)
+                self.last_known, last_known_restored=True, position_restored=True)
             self._notify_position_listeners()
         except Exception as exc:
             _LOGGER.warning("LINAK Gespeicherte Position nicht verwendbar: %s", exc)
@@ -341,7 +346,13 @@ class Lift(CoverEntity):
         except Exception as exc:
             _LOGGER.warning("LINAK Positionsspeicherung fehlgeschlagen: %s", exc)
 
-    def _record(self, value, direction=None, *, speed=None):
+    def _record(self, value, direction=None, *, speed=None, preserve_restored=False):
+        # Only a failed read without a drive may retain the startup display.
+        # A fresh sample or any invalidation during a command clears it.
+        if value is None and preserve_restored and self._position_restored:
+            self._publish()
+            return
+        self._position_restored = False
         state = endpoint(value, self.options, strict=False) if value is not None else "unknown"
         if speed and state != "out_of_range":
             state = "moving"
@@ -386,7 +397,7 @@ class Lift(CoverEntity):
                            "für einen neuen Befehl bereit.")
             return result
         except Exception:
-            self._record(None)
+            self._record(None, preserve_restored=True)
             raise
         finally:
             self.set_phase("standby" if self._held is not None else "idle")
@@ -807,7 +818,7 @@ class Lift(CoverEntity):
                     self._record(value, speed=speed)
         except asyncio.CancelledError:
             completed = None
-            self._record(None)
+            self._record(None, preserve_restored=action == "read")
             raise
         except Exception as exc:
             completed = None
@@ -833,7 +844,7 @@ class Lift(CoverEntity):
                     "Kein Stopp gesendet. Lift vor Ort prüfen."
                 ) from exc
             self._event(f"{self.phase} failed: {type(exc).__name__}")
-            self._record(None)
+            self._record(None, preserve_restored=action == "read")
             raise HomeAssistantError(f"LINAK: {exc or type(exc).__name__}") from exc
         else:
             if expired:

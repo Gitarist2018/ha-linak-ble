@@ -1,4 +1,4 @@
-# LINAK BLE Fernbedienung · 2.0.2
+# LINAK BLE Fernbedienung · 2.0.3
 
 Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuerungen mit zwei Richtungstasten wird die direkte Tastensteuerung empfohlen. Ein Update startet keine Fahrt. Standardmäßig ist weiterhin die reine Positionsabfrage eingestellt. Die bisherigen Diagnosetasten bleiben verfügbar.
 
@@ -15,6 +15,11 @@ Home-Assistant-Integration für einen BLE2LIN am TV-Lift. Für kompatible Steuer
 Unabhängige Community-Integration; keine offizielle Modline- oder LINAK-Software. Die Kompatibilität ist am jeweiligen Lift zu prüfen. Bluetooth ist kein Not-Aus.
 
 **Wichtig für Bestandsinstallationen:** Version 2.0 verwendet die Domain `linak_ble_remote` statt `linak_test`. Vor dem Neustart nach einem Update die [Migrationsanleitung](docs/migration-2.0.md) beachten. Die Firmware-URL bleibt unverändert.
+
+## Änderungen in 2.0.3
+
+- Das Cover zeigt nach einem Neustart die gespeicherte Ruheposition mit `position_restored: true`, auch wenn die erste Bluetooth-Abfrage fehlschlägt. Ein neuer Messwert oder eine Positionsinvalidierung durch einen Fahrbefehl beendet diesen Rückfallzustand. `last_known_restored` und der Positionssensor unterscheiden weiterhin gespeicherte von bestätigten Messungen.
+- Keine gespeicherte Position dient als Fahrtnachweis oder löst ein Vollfahrtereignis aus. Automationen mit zwingend bestätigter Endlage müssen weiterhin `sensor.<lift>_position` und dessen Attribut `current_confirmed` prüfen. Keine neue Firmware oder Migration erforderlich.
 
 ## Änderungen in 2.0.2
 
@@ -166,7 +171,7 @@ Der neue Positionssensor `sensor.maennertraum_position` stellt den zuletzt gemes
 
 Nur eine gültige Positionsmessung im Stillstand ändert den Sensorzustand. Ein Fahrbefehl oder Verbindungsfehler löscht die letzte bekannte Position nicht. Die Integration speichert den letzten gültigen Rohwert und Messzeitpunkt über den Home-Assistant-Speicher je Integrationseintrag. Änderungen werden im Hintergrund atomar gespeichert; bei regulärem Entladen wird der letzte frisch gemessene Wert nochmals gespeichert. Bei einem plötzlichen Stromausfall kann die allerletzte Messung verloren gehen.
 
-- Nach dem Laden steht die gespeicherte Position bereits vor der einmaligen Bluetooth-Abfrage zur Verfügung. Der Cover-Zustand bleibt bis zur frischen Messung unbekannt. Die Sensorattribute `restored` (aus dem Speicher wiederhergestellt), `current_confirmed` (letzte Ruheposition durch aktuellen Cover-Messwert bestätigt) und `measured_at` (Zeitpunkt der Messung) unterscheiden eine alte von einer neuen Messung. Ohne gespeicherten oder gültig gemessenen Wert bleibt der Sensor unbekannt.
+- Nach dem Laden steht die gespeicherte Position bereits vor der einmaligen Bluetooth-Abfrage zur Verfügung. Ab 2.0.3 zeigt auch das Cover die gespeicherte Position mit `position_restored: true`, bis eine neue Messung oder Positionsinvalidierung durch einen Fahrbefehl erfolgt; ein fehlgeschlagener reiner Leseversuch beim Start erhält die Anzeige. Die Sensorattribute `restored` (aus dem Speicher wiederhergestellt), `current_confirmed` (letzte Ruheposition durch aktuellen Cover-Messwert bestätigt) und `measured_at` (Zeitpunkt der Messung) unterscheiden eine alte von einer neuen Messung. Ohne gespeicherten oder gültig gemessenen Wert bleibt der Sensor unbekannt.
 - Für Automationen, die sicher eine vollständig geöffnete oder geschlossene Endlage voraussetzen, den Sensorzustand zusammen mit `current_confirmed: true` auswerten. Auch diese Angabe kann veralten, wenn außerhalb der Integration bedient wird und keine neue Messung erfolgt. Automationen können zusätzlich den Messzeitpunkt prüfen. Keine Motorsteuerung verwendet den gespeicherten Zustand.
 - Die genaue Position in Prozent bleibt als bisheriges Cover-Attribut verfügbar. Es gibt keine zusätzlichen Verbindungsversuche durch den Positionssensor und keine Änderung der Fahrimpulse oder der direkten Tastensteuerung.
 
@@ -208,7 +213,7 @@ Der Protokolleintrag `checking_stop_recent` kennzeichnet die Verwendung eines Me
 
 - **Vier Sekunden für den Start.** Nach Ablauf wird der Richtungsbefehl verworfen. Ein bereits begonnener Bluetooth-Schreibvorgang oder die mechanische Reaktion kann länger dauern.
 - **Bis zu zwölf Sekunden insgesamt für den Verbindungsaufbau** im Modus „Fahrt mit Positionsüberwachung“ bei Bluetooth-Nachlauf größer null. Bei verspäteter Verbindung liest die Integration nur die Position. Bei gültigem Messwert ohne Bewegung bleibt die Verbindung für die gewählte Nachlaufzeit bereit. Das gilt auch, wenn die Startfrist während der Positionsprüfung verstreicht. Der Service meldet dann den abgelaufenen Auftrag als Fehler. Erst ein neuer ausdrücklicher Befehl kann eine Fahrt auslösen. Keine automatische Wiederholung in Automationen einrichten. Bei Nachlauf 0 und im Richtungstest gilt weiterhin die kurze Startfrist auch für den Aufbau.
-- **Letzter bekannter Stand.** Bei einem Messfehler bleibt der aktuelle Zustand unbekannt. Die Attribute `last_known_position` (Prozent), `last_known_raw`, `last_known_limit` und `last_known_at` zeigen die letzte gültige Ruheposition (ab 1.4.4 auch aus dem persistenten Speicher). Dieser Wert kann veraltet sein und wird nicht für Fahrentscheidungen verwendet.
+- **Letzter bekannter Stand.** Bei einem Messfehler bleibt der aktuelle Zustand unbekannt, außer beim noch nicht abgelösten Neustart-Rückfallwert (`position_restored: true`). Die Attribute `last_known_position` (Prozent), `last_known_raw`, `last_known_limit` und `last_known_at` zeigen die letzte gültige Ruheposition (ab 1.4.4 auch aus dem persistenten Speicher). Dieser Wert kann veraltet sein und wird nicht für Fahrentscheidungen verwendet.
 - Bei unzuverlässigem Stopp in „Nur lesen“ bleiben. Die Impuls-Stoppfunktion ist unverändert experimentell.
 
 ## Änderungen in 1.3.8
@@ -291,7 +296,7 @@ Bei einem Update von 1.x bleiben Empfänger, Adapter und die manuelle Testtaste 
 - Die Integration liest 99fa0021, prüft vor der Fahrt zwei Messungen auf Stillstand und sendet über 99fa0002. Eine sinkende Position bedeutet bei den voreingestellten Werten Öffnen. Keine prozentuale Zielvorgabe. Beim Erreichen des Zielbereichs wartet die Überwachung auf Stillstand. Ein Stopp wird bei Bedienung der Stopptaste, fehlendem Fortschritt für 2,5 s, falscher Richtung, Lesefehler oder Zeitlimit von 35 s angefordert. Keine Sicherheitsabschaltung. Bei Verbindungsverlust kann der Lift weiterfahren.
 - Die Integration startet bis zu drei Verbindungsversuche beim Lesen und vor einer Fahrt. Der Bluetooth-Client kann bei vorübergehenden Funkfehlern intern erneut ansetzen. Nach vier Sekunden (im direkten Modus ab 1.4.5 acht Sekunden) ab Aufruf verfällt ein noch nicht gesendeter Fahrbefehl. Diagnosen und Fahrten teilen sich den Adapterzugriff. Konkurrierende Befehle werden nicht aufgereiht. Die Stopptaste fordert bei einer laufenden Coverfahrt einen Halt an. Die Taste „LINAK Test abbrechen“ beendet nur die Diagnose.
 - Ohne Nachlauf wird die Verbindung nach jeder Aktion freigegeben. Der Aufruf von `pair()` fordert bei ESPHome mit Bluedroid die Verschlüsselung der Verbindung an und kann eine Kopplung anstoßen. Es werden keine Schlüssel gelöscht.
-- Externe Bedienung wird erst bei der nächsten Messung sichtbar. Für automatische Aktualisierung ein Intervall von 60 bis 3600 Sekunden einstellen. Standard 0 ist aus. Abfragen belegen Bluetooth kurzzeitig. Nach einem Neustart oder einer Optionsänderung bleibt der Zustand bis zur nächsten Messung unbekannt. Die Attribute `raw_position`, `measured_at` und `limit` zeigen den letzten Messwert, die Zeit und die Endlage. Bei bestätigtem Zwischenstand ist `limit` gleich `between` und der Cover-Zustand `open`. Nach einem Messfehler werden alte Positionswerte verworfen.
+- Externe Bedienung wird erst bei der nächsten Messung sichtbar. Für automatische Aktualisierung ein Intervall von 60 bis 3600 Sekunden einstellen. Standard 0 ist aus. Abfragen belegen Bluetooth kurzzeitig. Nach einem Neustart oder einer Optionsänderung zeigt das Cover die letzte gespeicherte Ruheposition, sofern vorhanden (`position_restored: true`); ohne gespeicherten Wert bleibt der Zustand bis zur nächsten Messung unbekannt. Die Attribute `raw_position`, `measured_at` und `limit` zeigen den letzten Messwert, die Zeit und die Endlage. Bei bestätigtem Zwischenstand ist `limit` gleich `between` und der Cover-Zustand `open`. Nach einem Messfehler werden aktuelle Messwerte verworfen; nur der noch nicht abgelöste Neustart-Rückfallwert kann bei einem reinen Leseversuch sichtbar bleiben.
 
 ## Koppeln und Wiederverbindung prüfen (ab 1.2.0)
 

@@ -47,6 +47,12 @@ motor pulse. Button presses take priority over scheduled retries. A recovered
 sample can still contribute to a full-trip event only within the existing
 3.5-second maximum measurement gap and other full-trip criteria.
 
+After restart, the cover displays the persisted stationary position (if available)
+with `position_restored: true`, even when the initial read fails. A new measurement
+or a command invalidating the position clears this fallback. The stored position
+is not live evidence and never establishes a full trip. For automations requiring
+confirmed endpoints, use the position sensor and its `current_confirmed` attribute.
+
 ## Limitations
 Additional models and proxy combinations require real-world validation.
 The position may be stale if the device is unreachable or is operated externally.

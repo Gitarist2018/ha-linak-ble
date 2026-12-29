@@ -1851,7 +1851,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.async_save.await_args.args[0]["raw"], 40)
         self.assertFalse(self.writes())
 
-    async def test_restart_restores_history_not_actual_position(self):
+    async def test_restart_restores_display_not_live_sample(self):
         previous = {"raw": 1750, "measured_at": "2026-12-24T20:00:00+00:00"}
         store = NS(async_load=AsyncMock(return_value=previous),
                    async_delay_save=Mock(), async_save=AsyncMock())
@@ -1863,20 +1863,64 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attrs["last_known_limit"], "between")
         self.assertEqual(attrs["last_known_at"], previous["measured_at"])
         self.assertTrue(attrs["last_known_restored"])
-        self.assertIsNone(self.lift._attr_current_cover_position)
-        self.assertIsNone(self.lift._attr_is_closed)
+        self.assertEqual(self.lift._attr_current_cover_position, 35)
+        self.assertFalse(self.lift._attr_is_closed)
+        self.assertTrue(attrs["position_restored"])
+        self.assertNotIn("raw_position", attrs)
+        self.assertIsNone(self.lift._travel_sample)
         self.inputs(TimeoutError())
         await self.lift._initial_read()
         attrs = self.lift._attr_extra_state_attributes
         self.assertEqual(attrs["last_known_position"], 35)
         self.assertTrue(attrs["last_known_restored"])
+        self.assertTrue(attrs["position_restored"])
+        self.assertEqual(self.lift._attr_current_cover_position, 35)
+        self.assertIsNone(self.lift._travel)
+        self.assertFalse(self.writes())
         store.async_delay_save.assert_not_called()
         self.inputs(40)
         await self.lift.diagnostic_read()
         attrs = self.lift._attr_extra_state_attributes
         self.assertEqual(attrs["last_known_position"], 100)
         self.assertFalse(attrs["last_known_restored"])
+        self.assertFalse(attrs["position_restored"])
+        self.assertEqual(self.lift._attr_current_cover_position, 100)
         self.assertEqual(store.async_delay_save.call_args.args[0]()["raw"], 40)
+
+    async def test_restored_endpoints_and_command_invalidation(self):
+        for raw, percent, closed in [(40, 100, False), (2670, 0, True)]:
+            store = NS(async_load=AsyncMock(return_value={
+                "raw": raw, "measured_at": "2026-12-24T20:00:00+00:00"}),
+                async_delay_save=Mock(), async_save=AsyncMock())
+            with patch.object(cover, "Store", return_value=store):
+                await self.lift._restore_position()
+            self.assertEqual(self.lift._attr_current_cover_position, percent)
+            self.assertEqual(self.lift._attr_is_closed, closed)
+            self.assertTrue(self.lift._attr_extra_state_attributes["position_restored"])
+            self.assertIsNone(self.lift._travel_sample)
+            self.lift._record(None)
+            self.assertFalse(self.lift._attr_extra_state_attributes["position_restored"])
+            self.assertIsNone(self.lift._attr_current_cover_position)
+            # Later read errors must not resurrect the startup position.
+            self.lift._record(None, preserve_restored=True)
+            self.assertIsNone(self.lift._attr_current_cover_position)
+            store.async_delay_save.assert_not_called()
+        self.assertFalse(self.writes())
+
+    async def test_restored_position_replaced_by_live_motion(self):
+        store = NS(async_load=AsyncMock(return_value={
+            "raw": 2670, "measured_at": "2026-12-24T20:00:00+00:00"}),
+            async_delay_save=Mock(), async_save=AsyncMock())
+        with patch.object(cover, "Store", return_value=store):
+            await self.lift._restore_position()
+        self.lift._record(1500, "open", speed=-20)
+        self.assertTrue(self.lift._attr_is_opening)
+        self.assertFalse(self.lift._attr_extra_state_attributes["position_restored"])
+        self.assertTrue(self.lift.last_known_restored)
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.lift._record(None, preserve_restored=True)
+        self.assertIsNone(self.lift._attr_current_cover_position)
+        store.async_delay_save.assert_not_called()
 
     async def test_invalid_stored_position_ignored(self):
         for data in ({"raw": 3000, "measured_at": "2026-12-24T20:00:00+00:00"},
@@ -1944,7 +1988,7 @@ class LiftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entity.native_value, "between")
         self.assertTrue(entity.extra_state_attributes["restored"])
         self.assertFalse(entity.extra_state_attributes["current_confirmed"])
-        self.assertIsNone(self.lift._attr_current_cover_position)
+        self.assertEqual(self.lift._attr_current_cover_position, 52)
         entity.async_write_ha_state.assert_called_once()
         self.lift._record(1300, speed=0)
         self.assertFalse(entity.extra_state_attributes["restored"])
